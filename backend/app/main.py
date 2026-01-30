@@ -1,0 +1,52 @@
+"""
+FastAPI 应用入口：模拟面试 AI Agent 后端服务。
+"""
+from contextlib import asynccontextmanager# 异步上下文管理器，用于管理应用生命周期
+
+from fastapi import FastAPI
+from dotenv import load_dotenv
+
+from app.api import api_router#从应用路由模块导入所有API路由
+from app.core.agent import get_interview_agent
+
+load_dotenv()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """应用生命周期：启动时预热 Agent（可选）。"""
+    _ = get_interview_agent()
+    yield
+    # 关闭时可做清理
+    pass
+
+
+app = FastAPI(
+    title="模拟面试 AI Agent API",
+    description="针对应届毕业生互联网行业的模拟面试 Agent 后端，分析岗位与简历、开场提问；预留 （语音/情感）、（追问/压力面）接口。",
+    version="0.1.0",
+    lifespan=lifespan,
+)
+
+app.include_router(api_router)
+
+
+@app.get("/")
+def root():
+    """健康检查与文档入口。"""
+    return {
+        "service": "interview-agent-proto",
+        "docs": "/docs",
+        "openapi": "/openapi.json",
+        "health": "/health",
+    }
+
+
+@app.get("/health")
+def health():
+    """健康检查。"""
+    agent = get_interview_agent()
+    return {
+        "status": "ok",
+        "agent_ready": agent is not None,
+    }
