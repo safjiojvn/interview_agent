@@ -96,7 +96,7 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 - **overall_score**：综合得分（0-100）
 - **technical_radar**：技术层面雷达图五维度（0-100）：语言核心功底、数据结构与算法、系统设计与架构、网络编程与并发、工程实践与工具链
-- **non_technical_radar**：非技术层面雷达图五维度（0-100）：自我认知、学习能力、职业规划职业素养、团队协作能力、抗压能力
+- **non_technical_radar**：非技术层面雷达图五维度（0-100）：自我认知、学习能力、项目复盘能力、团队协作能力、抗压能力
 - **ability_analysis**：技术/非技术各维度的能力分析文字
 - **interview_replay**：面试复盘，每道题含：问题描述、出题思路、用户回答摘要、本题得分、优化建议
 - **final_summary**：总点评（total_comment）、个人提升建议（improvement_suggestions）

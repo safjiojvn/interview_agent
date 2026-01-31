@@ -168,7 +168,7 @@ class NonTechnicalRadar(BaseModel):
 
     self_awareness: float = Field(..., ge=0.0, le=100.0, description="自我认知")
     learning_ability: float = Field(..., ge=0.0, le=100.0, description="学习能力")
-    career_professionalism: float = Field(..., ge=0.0, le=100.0, description="职业规划与职业素养")
+    project_retrospective: float = Field(..., ge=0.0, le=100.0, description="项目复盘能力")
     teamwork: float = Field(..., ge=0.0, le=100.0, description="团队协作能力")
     stress_resistance: float = Field(..., ge=0.0, le=100.0, description="抗压能力")
 
@@ -182,7 +182,7 @@ class AbilityAnalysis(BaseModel):
     )
     non_technical: dict[str, str] = Field(
         ...,
-        description="非技术各维度评价，key 同 NonTechnicalRadar 字段名：self_awareness, learning_ability, career_professionalism, teamwork, stress_resistance",
+        description="非技术各维度评价，key 同 NonTechnicalRadar 字段名：self_awareness, learning_ability, project_retrospective, teamwork, stress_resistance",
     )
 
 

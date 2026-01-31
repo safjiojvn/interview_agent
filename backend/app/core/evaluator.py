@@ -27,7 +27,7 @@ TECHNICAL_DIMS = [
 NON_TECHNICAL_DIMS = [
     "self_awareness",          # 自我认知
     "learning_ability",        # 学习能力
-    "career_professionalism",  # 职业规划职业素养
+    "project_retrospective",   # 项目复盘能力
     "teamwork",                # 团队协作能力
     "stress_resistance",      # 抗压能力
 ]
@@ -192,7 +192,7 @@ def generate_interview_evaluation(
 {replay_summary}
 
 技术雷达五维度（0-100）：语言核心功底(language_core)、数据结构与算法(data_structure_algorithm)、系统设计与架构(system_design)、网络编程与并发(network_concurrency)、工程实践与工具链(engineering_tools)。
-非技术雷达五维度（0-100）：自我认知(self_awareness)、学习能力(learning_ability)、职业规划职业素养(career_professionalism)、团队协作能力(teamwork)、抗压能力(stress_resistance)。
+非技术雷达五维度（0-100）：自我认知(self_awareness)、学习能力(learning_ability)、项目复盘能力(project_retrospective)、团队协作能力(teamwork)、抗压能力(stress_resistance)。
 
 请严格按照以下 JSON 格式输出，不要添加任何其他文字。ability_analysis.technical 的 key 为：{tech_keys}；ability_analysis.non_technical 的 key 为：{nontech_keys}。每个维度的值为一段中文评价文字。
 {{
@@ -207,7 +207,7 @@ def generate_interview_evaluation(
   "non_technical_radar": {{
     "self_awareness": 80,
     "learning_ability": 85,
-    "career_professionalism": 75,
+    "project_retrospective": 75,
     "teamwork": 82,
     "stress_resistance": 78
   }},
@@ -222,7 +222,7 @@ def generate_interview_evaluation(
     "non_technical": {{
       "self_awareness": "...",
       "learning_ability": "...",
-      "career_professionalism": "...",
+      "project_retrospective": "...",
       "teamwork": "...",
       "stress_resistance": "..."
     }}

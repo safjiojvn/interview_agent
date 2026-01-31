@@ -257,7 +257,7 @@ const data = await res.json();
 **non_technical_radar 字段**（均为 0–100）：
 - `self_awareness`：自我认知
 - `learning_ability`：学习能力
-- `career_professionalism`：职业规划与职业素养
+- `project_retrospective`：项目复盘能力
 - `teamwork`：团队协作能力
 - `stress_resistance`：抗压能力
 
@@ -291,7 +291,7 @@ const data = await res.json();
   "non_technical_radar": {
     "self_awareness": 80,
     "learning_ability": 85,
-    "career_professionalism": 75,
+    "project_retrospective": 75,
     "teamwork": 82,
     "stress_resistance": 78
   },
@@ -306,7 +306,7 @@ const data = await res.json();
     "non_technical": {
       "self_awareness": "...",
       "learning_ability": "...",
-      "career_professionalism": "...",
+      "project_retrospective": "...",
       "teamwork": "...",
       "stress_resistance": "..."
     }
