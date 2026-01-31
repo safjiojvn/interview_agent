@@ -3,10 +3,7 @@
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from app.core.agent import analyze_answer_and_report, analyze_position_and_greet
-from app.core.evaluator import (
-    evaluate_single_answer,
-    generate_comprehensive_report,
-)
+from app.core.evaluator import generate_interview_evaluation
 from app.core.interview_session import (
     create_interview_session,
     generate_next_question,
@@ -17,21 +14,16 @@ from app.core.resume_parser import parse_resume_file
 from app.schemas.interview import (
     AnalyzeAnswerReportRequest,
     AnalyzeAnswerReportResponse,
-    AnalyzePositionGreetRequest,
-    AnalyzePositionGreetResponse,
-    ComprehensiveEvaluationRequest,
-    ComprehensiveEvaluationResponse,
     CreateSessionRequest,
     CreateSessionResponse,
     EmotionResultStub,
     FollowUpRequest,
     FollowUpResponse,
+    InterviewEvaluationResponse,
     NextQuestionRequest,
     NextQuestionResponse,
     ParseResumeResponse,
     SessionSummaryResponse,
-    SingleAnswerEvaluationRequest,
-    SingleAnswerEvaluationResponse,
     StructuredResume,
 )
 
@@ -99,20 +91,26 @@ def post_next_question(body: NextQuestionRequest) -> NextQuestionResponse:
     4. 返回新问题，用户继续回答
     """
     try:
-        next_question = generate_next_question(
+        next_question, interview_ended, end_message = generate_next_question(
             session_id=body.session_id,
             user_answer=body.user_answer,
-            emotion_label=body.emotion_label,
-            emotion_confidence=body.emotion_confidence,
         )
         
-        # 获取会话信息以确定问题序号
         session_summary = get_session_summary(body.session_id)
         question_number = session_summary.get("question_count", 0)
         
+        if interview_ended and end_message:
+            return NextQuestionResponse(
+                question=end_message,
+                question_number=question_number,
+                interview_ended=True,
+                end_message=end_message,
+            )
         return NextQuestionResponse(
-            question=next_question,
+            question=next_question or "",
             question_number=question_number,
+            interview_ended=False,
+            end_message=None,
         )
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
@@ -137,175 +135,51 @@ def get_session_info(session_id: str) -> SessionSummaryResponse:
     return SessionSummaryResponse(**summary)
 
 
-# ---------- 评估接口 ----------
+# ---------- 面试评估（仅此接口供前端「查看面试结果」） ----------
 
 
-@interview_router.post(
-    "/evaluate-answer",
-    response_model=SingleAnswerEvaluationResponse,
-    summary="评估单个问题的回答",
-    description="对指定问题的回答进行多维度评估，包括总体、技术、表达、逻辑、沟通五个维度的评分和改进建议。",
+@interview_router.get(
+    "/session/{session_id}/evaluation",
+    response_model=InterviewEvaluationResponse,
+    summary="查看面试评估结果",
+    description="面试结束后，根据会话 ID 获取完整评估结果：综合得分、技术/非技术雷达图、能力分析、面试复盘、总点评与提升建议。单题评估等逻辑在内部完成，不对外暴露。",
 )
-def post_evaluate_answer(body: SingleAnswerEvaluationRequest) -> SingleAnswerEvaluationResponse:
+def get_session_evaluation(session_id: str) -> InterviewEvaluationResponse:
     """
-    评估单个问题的回答。
+    查看面试评估结果。
     
-    评估维度：
-    - 总体评分：综合所有维度的整体表现
-    - 技术维度：技术深度、准确性、项目经验
-    - 表达维度：语言表达清晰度、条理性、流畅度
-    - 逻辑维度：思维逻辑、问题分析能力、解决方案合理性
-    - 沟通维度：沟通能力、理解能力、互动效果
+    返回：综合得分、技术五维雷达图、非技术五维雷达图、各维度能力分析文字、
+    面试复盘（每道题的问题、出题思路、回答摘要、本题得分、优化建议）、总点评与个人提升建议。
     """
-    session = get_session(body.session_id)
+    session = get_session(session_id)
     if not session:
-        raise HTTPException(status_code=404, detail=f"会话不存在: {body.session_id}")
-    
-    # 检查问题序号是否有效
-    if body.question_number < 1 or body.question_number > len(session.qa_history):
-        raise HTTPException(
-            status_code=400,
-            detail=f"问题序号无效。当前会话共有 {len(session.qa_history)} 个问题。",
-        )
-    
-    # 获取指定问题的问答对（索引从0开始）
-    qa = session.qa_history[body.question_number - 1]
-    
-    if not qa.answer:
-        raise HTTPException(
-            status_code=400, detail=f"问题 {body.question_number} 还没有回答，无法评估。"
-        )
-    
-    try:
-        # 处理简历
-        resume_input = session.resume
-        if hasattr(resume_input, 'model_dump'):
-            resume_input = resume_input.model_dump()
-        elif hasattr(resume_input, 'dict'):
-            resume_input = resume_input.dict()
-        
-        # 进行评估
-        evaluation = evaluate_single_answer(
-            question=qa.question,
-            answer=qa.answer,
-            jd=session.jd,
-            resume=resume_input,
-            emotion_analysis=body.emotion_analysis or qa.emotion_analysis,
-            question_number=body.question_number,
-        )
-        
-        # 保存评估结果到会话
-        session.update_qa_evaluation(body.question_number - 1, evaluation)
-        
-        return SingleAnswerEvaluationResponse(
-            question_number=body.question_number,
-            question=qa.question,
-            answer=qa.answer,
-            overall_score=evaluation["overall_score"],
-            technical_score=evaluation["technical_score"],
-            expression_score=evaluation["expression_score"],
-            logic_score=evaluation["logic_score"],
-            communication_score=evaluation["communication_score"],
-            improvement_suggestions=evaluation["improvement_suggestions"],
-        )
-    except RuntimeError as e:
-        raise HTTPException(status_code=503, detail=str(e)) from e
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"评估失败: {str(e)}") from e
+        raise HTTPException(status_code=404, detail=f"会话不存在: {session_id}")
 
+    qa_list = [(qa.question, qa.answer) for qa in session.qa_history]
+    answered = [x for x in qa_list if x[1]]
+    if not answered:
+        raise HTTPException(status_code=400, detail="没有已回答的问题，无法生成评估。")
 
-@interview_router.post(
-    "/evaluate-comprehensive",
-    response_model=ComprehensiveEvaluationResponse,
-    summary="生成综合评估报告",
-    description="基于所有已回答的问题，生成综合评估报告，包括最终总分、总体评估、总体建议和每道题的详细评估。",
-)
-def post_evaluate_comprehensive(
-    body: ComprehensiveEvaluationRequest,
-) -> ComprehensiveEvaluationResponse:
-    """
-    生成综合评估报告。
-    
-    包含：
-    - 最终总分：所有问题的平均分
-    - 总体评估：对候选人整体表现的综合评价
-    - 总体建议：针对候选人的整体改进建议
-    - 各维度平均分：技术、表达、逻辑、沟通
-    - 每道题的详细评估：包括各项评分和改进建议
-    """
-    session = get_session(body.session_id)
-    if not session:
-        raise HTTPException(status_code=404, detail=f"会话不存在: {body.session_id}")
-    
-    # 检查是否有已回答的问题
-    answered_qa = [qa for qa in session.qa_history if qa.answer]
-    if not answered_qa:
-        raise HTTPException(status_code=400, detail="没有已回答的问题，无法生成综合评估。")
-    
-    # 处理简历
     resume_input = session.resume
-    if hasattr(resume_input, 'model_dump'):
+    if hasattr(resume_input, "model_dump"):
         resume_input = resume_input.model_dump()
-    elif hasattr(resume_input, 'dict'):
+    elif hasattr(resume_input, "dict"):
         resume_input = resume_input.dict()
-    
+
     try:
-        # 收集所有已回答问题的评估结果
-        qa_evaluations = []
-        for qa in answered_qa:
-            # 获取该问题在原始历史中的索引（用于确定问题序号）
-            qa_index = session.qa_history.index(qa)
-            question_number = qa_index + 1  # 问题序号从1开始
-            
-            # 如果已有评估结果，直接使用；否则进行评估
-            if qa.evaluation:
-                eval_result = qa.evaluation.copy()
-                eval_result["question"] = qa.question
-                eval_result["answer"] = qa.answer
-                eval_result["question_number"] = question_number
-            else:
-                # 进行评估
-                evaluation = evaluate_single_answer(
-                    question=qa.question,
-                    answer=qa.answer,
-                    jd=session.jd,
-                    resume=resume_input,
-                    emotion_analysis=qa.emotion_analysis,
-                    question_number=question_number,
-                )
-                # 保存评估结果
-                session.update_qa_evaluation(qa_index, evaluation)
-                
-                eval_result = evaluation.copy()
-                eval_result["question"] = qa.question
-                eval_result["answer"] = qa.answer
-                eval_result["question_number"] = question_number
-            
-            qa_evaluations.append(eval_result)
-        
-        # 生成综合报告
-        comprehensive_report = generate_comprehensive_report(
-            session_id=body.session_id,
+        result = generate_interview_evaluation(
+            session_id=session_id,
             jd=session.jd,
             resume=resume_input,
-            qa_evaluations=qa_evaluations,
+            qa_list=qa_list,
         )
-        
-        return ComprehensiveEvaluationResponse(
-            session_id=body.session_id,
-            overall_score=comprehensive_report["overall_score"],
-            overall_assessment=comprehensive_report["overall_assessment"],
-            overall_suggestions=comprehensive_report["overall_suggestions"],
-            technical_score=comprehensive_report["technical_score"],
-            expression_score=comprehensive_report["expression_score"],
-            logic_score=comprehensive_report["logic_score"],
-            communication_score=comprehensive_report["communication_score"],
-            question_evaluations=comprehensive_report["question_evaluations"],
-        )
+        return InterviewEvaluationResponse(**result)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     except RuntimeError as e:
         raise HTTPException(status_code=503, detail=str(e)) from e
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"生成综合评估失败: {str(e)}") from e
+        raise HTTPException(status_code=500, detail=f"生成评估失败: {str(e)}") from e
 
 
 # ---------- 简历文件上传与解析 ----------
@@ -359,38 +233,14 @@ async def post_parse_resume(file: UploadFile = File(...)) -> ParseResumeResponse
         raise HTTPException(status_code=500, detail=f"简历解析失败: {str(e)}") from e
 
 
-# ---------- 分析岗位并开场提问（已实现） ----------
-
-
-@interview_router.post(
-    "/analyze-position-greet",
-    response_model=AnalyzePositionGreetResponse,
-    summary="分析岗位与简历并生成开场问题",
-    description="根据岗位描述（JD）和候选人简历，由 Agno Agent 生成一道开场提问。",
-)
-def post_analyze_position_greet(body: AnalyzePositionGreetRequest) -> AnalyzePositionGreetResponse:
-    try:
-        # 处理简历：如果是 Pydantic 模型，转换为字典；如果是字符串，直接使用
-        resume_input = body.resume
-        if hasattr(resume_input, 'model_dump'):
-            resume_input = resume_input.model_dump()
-        elif hasattr(resume_input, 'dict'):
-            resume_input = resume_input.dict()
-        
-        question = analyze_position_and_greet(jd=body.jd, resume=resume_input)
-        return AnalyzePositionGreetResponse(question=question)
-    except RuntimeError as e:
-        raise HTTPException(status_code=503, detail=str(e)) from e
-
-
-# ---------- 分析用户回答及情感识别结果，给出分析报告 ----------
+# ---------- 分析用户回答，给出分析报告 ----------
 
 
 @interview_router.post(
     "/analyze-answer-report",
     response_model=AnalyzeAnswerReportResponse,
-    summary="分析用户回答及情感识别结果，给出分析报告",
-    description="根据用户回答内容、可选的情感识别结果及上下文（原问题、JD、简历），由 Agent 生成结构化分析报告。",
+    summary="分析用户回答，给出分析报告",
+    description="根据用户回答内容及上下文（原问题、JD、简历），由 Agent 生成结构化分析报告。",
 )
 def post_analyze_answer_report(body: AnalyzeAnswerReportRequest) -> AnalyzeAnswerReportResponse:
     try:
@@ -405,8 +255,6 @@ def post_analyze_answer_report(body: AnalyzeAnswerReportRequest) -> AnalyzeAnswe
         report = analyze_answer_and_report(
             user_answer=body.user_answer,
             question_asked=body.question_asked,
-            emotion_label=body.emotion_label,
-            emotion_confidence=body.emotion_confidence,
             jd=body.jd,
             resume=resume_input,
         )

@@ -83,42 +83,34 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 | POST | `/api/interview/create-session` | **新增**：创建面试会话并获取第一个问题（交互式流程） |
 | POST | `/api/interview/next-question` | **新增**：获取下一个问题（基于用户回答） |
 | GET | `/api/interview/session/{session_id}` | **新增**：获取会话摘要和问答历史 |
-| POST | `/api/interview/evaluate-answer` | **新增**：评估单个问题的回答（多维度评分+改进建议） |
-| POST | `/api/interview/evaluate-comprehensive` | **新增**：生成综合评估报告（最终总分+总体评估+每题详情） |
-| POST | `/api/interview/analyze-position-greet` | **B②**：根据 JD + 简历生成开场问题（单次，无会话） |
-| POST | `/api/interview/analyze-answer-report` | **B⑤**：根据用户回答与情感结果生成分析报告 |
+| GET | `/api/interview/session/{session_id}/evaluation` | **新增**：查看面试评估结果（综合得分、双雷达图、能力分析、面试复盘、总点评与提升建议） |
+| POST | `/api/interview/analyze-answer-report` | **B⑤**：根据用户回答生成分析报告 |
 | POST | `/api/interview/emotion-stub` | **C 预留**：情感识别占位 |
 | POST | `/api/interview/follow-up` | **D 预留**：追问/压力面占位 |
 
-### 分析岗位并开场提问（B②）
+开场表述（如「你好，欢迎参加本次面试，请先做个自我介绍」）已并入「创建面试会话」：调用 `POST /api/interview/create-session` 时会同时生成开场表述并返回 `first_question`。单场面试**最多** 20 题；面试官 AI 可在认为技术、非技术、项目等考察得差不多时提前结束，也可在达到 20 题时结束。结束时 `POST /api/interview/next-question` 的响应中 `interview_ended` 为 `true`，并返回 `end_message`，前端可据此结束面试流程。
 
-请求体：
+### 查看面试评估结果
 
-```json
-{
-  "jd": "后端开发工程师，负责系统架构设计，要求熟练掌握 Python 和分布式系统。",
-  "resume": "候选人张三，有微服务项目经验，熟悉 Docker 和 Kubernetes。"
-}
-```
+面试结束后，前端可请求 `GET /api/interview/session/{session_id}/evaluation` 获取完整评估（无需单题评估等接口，均由该接口内部完成）。响应包含：
 
-响应：
+- **overall_score**：综合得分（0-100）
+- **technical_radar**：技术层面雷达图五维度（0-100）：语言核心功底、数据结构与算法、系统设计与架构、网络编程与并发、工程实践与工具链
+- **non_technical_radar**：非技术层面雷达图五维度（0-100）：自我认知、学习能力、职业规划职业素养、团队协作能力、抗压能力
+- **ability_analysis**：技术/非技术各维度的能力分析文字
+- **interview_replay**：面试复盘，每道题含：问题描述、出题思路、用户回答摘要、本题得分、优化建议
+- **final_summary**：总点评（total_comment）、个人提升建议（improvement_suggestions）
 
-```json
-{
-  "question": "由 Agent 生成的开场提问"
-}
-```
+前端可据此绘制双雷达图、展示能力分析、复盘列表与总建议。
 
-### 分析用户回答及情感识别结果，给出分析报告（B⑤）
+### 分析用户回答，给出分析报告（B⑤）
 
-请求体（`user_answer` 必填，其余可选，便于结合 C 的情感结果与上下文）：
+请求体（`user_answer` 必填，其余可选，便于结合上下文）：
 
 ```json
 {
   "user_answer": "我在项目中负责订单服务的重构，用消息队列做了削峰填谷。",
   "question_asked": "请介绍一个你负责过的有技术难点的项目。",
-  "emotion_label": "confident",
-  "emotion_confidence": 0.85,
   "jd": "后端开发工程师，熟悉分布式与消息中间件。",
   "resume": "张三，有微服务与 Kafka 经验。"
 }
@@ -128,7 +120,7 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 ```json
 {
-  "report": "1. 回答要点概括：...\n2. 与岗位/问题的匹配度评价：...\n3. 亮点与不足：...\n4. 情感表现简评：...\n5. 改进建议：..."
+  "report": "1. 回答要点概括：...\n2. 与岗位/问题的匹配度评价：...\n3. 亮点与不足：...\n4. 改进建议：..."
 }
 ```
  
@@ -143,7 +135,7 @@ interview-agent-proto/
 │   │   └── routes.py     # 面试相关路由（B/C/D）
 │   ├── core/
 │   │   ├── __init__.py
-│   │   ├── agent.py      # Agno Agent、开场提问(B②)、分析报告(B⑤)
+│   │   ├── agent.py      # Agno Agent、开场表述（create-session 调用）、分析报告(B⑤)
 │   │   └── resume_parser.py  # 简历解析（PDF/图片 → 结构化JSON）
 │   └── schemas/
 │       ├── __init__.py
@@ -174,7 +166,7 @@ python main.py
    ```
 
 2. **使用结构化简历**：
-   解析后的 JSON 可直接用于 `analyze-position-greet` 接口
+   解析后的 JSON 可直接用于 `create-session` 接口
 
 ### 详细文档
 
@@ -186,7 +178,7 @@ python main.py
 
 ## 交互式面试流程（新增）
 
-项目现在支持**完整的交互式面试流程**，面试官 AI 会根据用户回答生成下一个问题。
+项目现在支持**完整的交互式面试流程**：面试以「你好，欢迎参加本次面试，请先做个自我介绍」类开场；面试官 AI 会根据用户回答生成下一题（可追问上一问，也可围绕岗位与简历问其他题），并兼顾技术与非技术考察。单场**最多** 20 题；面试官认为技术、非技术、项目等问得差不多了可提前结束，或问满 20 题后结束；结束时 `next-question` 返回 `interview_ended: true` 及结束语。
 
 ### 快速开始
 

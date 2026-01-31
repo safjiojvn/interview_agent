@@ -1,6 +1,7 @@
 """
-评估 Agent 模块
-负责对面试回答进行多维度评估，生成评分和改进建议
+面试评估模块
+根据整场面试会话生成评估结果：综合得分、技术/非技术雷达图、能力分析、面试复盘、总点评与提升建议。
+前端仅通过「查看面试结果」接口获取，单题评估等逻辑均为内部调用。
 """
 from __future__ import annotations
 
@@ -14,7 +15,23 @@ from dotenv import load_dotenv
 
 from app.core.agent import _format_resume_for_prompt
 
-# 评估 Agent 单例
+# 技术雷达五维度（与 schema 一致）
+TECHNICAL_DIMS = [
+    "language_core",           # 语言核心功底
+    "data_structure_algorithm",  # 数据结构与算法
+    "system_design",           # 系统设计与架构
+    "network_concurrency",     # 网络编程与并发
+    "engineering_tools",       # 工程实践与工具链
+]
+# 非技术雷达五维度
+NON_TECHNICAL_DIMS = [
+    "self_awareness",          # 自我认知
+    "learning_ability",        # 学习能力
+    "career_professionalism",  # 职业规划职业素养
+    "teamwork",                # 团队协作能力
+    "stress_resistance",      # 抗压能力
+]
+
 _evaluator_agent: Agent | None = None
 
 
@@ -23,18 +40,16 @@ def _init_evaluator_agent() -> Agent | None:
     global _evaluator_agent
     if _evaluator_agent is not None:
         return _evaluator_agent
-    
     load_dotenv()
     api_key = os.getenv("DEEPSEEK_API_KEY")
     if not api_key:
         return None
-    
     try:
         model = DeepSeek(id="deepseek-chat", api_key=api_key)
         _evaluator_agent = Agent(
             name="Evaluator",
             model=model,
-            instructions="你是一位专业的面试评估专家，擅长从技术、表达、逻辑、沟通等多个维度评估候选人的回答，并给出具体的改进建议。",
+            instructions="你是一位专业的互联网行业面试评估专家，擅长从技术与非技术多维度评估候选人，并输出结构化 JSON。",
         )
         return _evaluator_agent
     except Exception:
@@ -46,256 +61,210 @@ def get_evaluator_agent() -> Agent | None:
     return _init_evaluator_agent()
 
 
-def evaluate_single_answer(
-    question: str,
-    answer: str,
-    *,
-    jd: str | None = None,
-    resume: str | dict[str, Any] | None = None,
-    emotion_analysis: str | None = None,
-    question_number: int = 1,
-) -> dict[str, Any]:
-    """
-    评估单个问题的回答。
-    
-    Args:
-        question: 面试问题
-        answer: 用户回答
-        jd: 岗位描述（可选）
-        resume: 简历（可选）
-        emotion_analysis: 情感分析结果字符串（可选）
-        question_number: 问题序号
-        
-    Returns:
-        评估结果字典，包含：
-        - overall_score: 总体评分（0-100）
-        - technical_score: 技术维度评分（0-100）
-        - expression_score: 表达维度评分（0-100）
-        - logic_score: 逻辑维度评分（0-100）
-        - communication_score: 沟通维度评分（0-100）
-        - improvement_suggestions: AI改进建议（字符串）
-    """
-    agent = get_evaluator_agent()
-    if agent is None:
-        raise RuntimeError(
-            "评估 Agent 未初始化，无法进行评估。请配置 DEEPSEEK_API_KEY 并确保 Agno 可正常加载。"
-        )
-    
-    # 构建上下文
-    context_parts = [
-        f"【问题{question_number}】",
-        question,
-        "\n【候选人回答】",
-        answer,
-    ]
-    
-    if jd:
-        context_parts.extend(["\n【岗位描述】", jd])
-    
-    if resume:
-        resume_text = _format_resume_for_prompt(resume)
-        context_parts.extend(["\n【候选人简历】", resume_text])
-    
-    if emotion_analysis:
-        context_parts.extend(["\n【情感分析结果】", emotion_analysis])
-    
-    context = "\n".join(context_parts)
-    
-    prompt = f"""请作为专业的面试评估专家，对以下面试回答进行多维度评估。
-
-{context}
-
-请从以下维度进行评估，并返回 JSON 格式的结果：
-
-1. **总体评分** (overall_score): 0-100 分，综合所有维度的整体表现
-2. **技术维度** (technical_score): 0-100 分，评估技术深度、准确性、项目经验等
-3. **表达维度** (expression_score): 0-100 分，评估语言表达清晰度、条理性、流畅度等
-4. **逻辑维度** (logic_score): 0-100 分，评估思维逻辑、问题分析能力、解决方案的合理性等
-5. **沟通维度** (communication_score): 0-100 分，评估沟通能力、理解能力、互动效果等
-6. **改进建议** (improvement_suggestions): 具体的、可操作的改进建议（中文，200-300字）
-
-评分标准：
-- 90-100: 优秀，表现突出
-- 80-89: 良好，基本满足要求
-- 70-79: 中等，有改进空间
-- 60-69: 及格，需要加强
-- 0-59: 不及格，需要大幅提升
-
-请严格按照以下 JSON 格式输出，不要添加任何其他文字：
-{{
-    "overall_score": 85,
-    "technical_score": 88,
-    "expression_score": 82,
-    "logic_score": 87,
-    "communication_score": 83,
-    "improvement_suggestions": "具体的改进建议..."
-}}"""
-    
-    try:
-        response = agent.run(prompt)
-        json_str = (response.content or "").strip()
-        
-        # 清理 JSON 字符串（可能包含 markdown 代码块）
-        if json_str.startswith("```json"):
-            json_str = json_str[7:]
-        if json_str.startswith("```"):
-            json_str = json_str[3:]
-        if json_str.endswith("```"):
-            json_str = json_str[:-3]
-        json_str = json_str.strip()
-        
-        result = json.loads(json_str)
-        
-        # 验证和规范化评分（确保在 0-100 范围内）
-        for key in ["overall_score", "technical_score", "expression_score", "logic_score", "communication_score"]:
-            if key in result:
-                score = float(result[key])
-                result[key] = max(0, min(100, round(score, 1)))
-        
-        return result
-    except json.JSONDecodeError as e:
-        raise RuntimeError(f"评估结果 JSON 解析失败: {str(e)}") from e
-    except Exception as e:
-        raise RuntimeError(f"评估失败: {str(e)}") from e
+def _parse_json_from_response(content: str) -> dict[str, Any]:
+    """从 Agent 回复中提取 JSON，兼容 ```json ... ``` 包裹。"""
+    raw = (content or "").strip()
+    if raw.startswith("```json"):
+        raw = raw[7:]
+    if raw.startswith("```"):
+        raw = raw[3:]
+    if raw.endswith("```"):
+        raw = raw[:-3]
+    raw = raw.strip()
+    return json.loads(raw)
 
 
-def generate_comprehensive_report(
+def _clip_score(v: float) -> float:
+    return round(max(0.0, min(100.0, float(v))), 1)
+
+
+def generate_interview_evaluation(
     session_id: str,
     jd: str,
     resume: str | dict[str, Any],
-    qa_evaluations: list[dict[str, Any]],
+    qa_list: list[tuple[str, str | None]],
 ) -> dict[str, Any]:
     """
-    生成综合评估报告。
-    
+    根据整场面试会话生成完整评估结果（内部实现，由路由根据 session 调用）。
+
     Args:
         session_id: 会话 ID
         jd: 岗位描述
-        resume: 简历
-        qa_evaluations: 所有问答的评估结果列表
-        
+        resume: 简历（字典或字符串）
+        qa_list: 问答列表，每项 (question, answer)，answer 为 None 的会跳过
+
     Returns:
-        综合评估报告字典，包含：
-        - overall_score: 最终总分（所有问题的平均分）
-        - overall_assessment: 总体评估（字符串）
-        - overall_suggestions: 总体建议（字符串）
-        - question_evaluations: 每道题的详细评估
+        符合 InterviewEvaluationResponse 的字典，包含：
+        - session_id, overall_score
+        - technical_radar, non_technical_radar
+        - ability_analysis (technical / non_technical 各维度文字)
+        - interview_replay (每道题：问题、出题思路、回答摘要、本题得分、优化建议)
+        - final_summary (total_comment, improvement_suggestions)
     """
-    if not qa_evaluations:
-        raise ValueError("没有评估数据，无法生成综合报告")
-    
-    # 计算平均分
-    total_scores = {
-        "overall": [],
-        "technical": [],
-        "expression": [],
-        "logic": [],
-        "communication": [],
-    }
-    
-    for eval_result in qa_evaluations:
-        if "overall_score" in eval_result:
-            total_scores["overall"].append(eval_result["overall_score"])
-        if "technical_score" in eval_result:
-            total_scores["technical"].append(eval_result["technical_score"])
-        if "expression_score" in eval_result:
-            total_scores["expression"].append(eval_result["expression_score"])
-        if "logic_score" in eval_result:
-            total_scores["logic"].append(eval_result["logic_score"])
-        if "communication_score" in eval_result:
-            total_scores["communication"].append(eval_result["communication_score"])
-    
-    # 计算各维度平均分
-    avg_scores = {
-        "overall_score": round(sum(total_scores["overall"]) / len(total_scores["overall"]), 1) if total_scores["overall"] else 0,
-        "technical_score": round(sum(total_scores["technical"]) / len(total_scores["technical"]), 1) if total_scores["technical"] else 0,
-        "expression_score": round(sum(total_scores["expression"]) / len(total_scores["expression"]), 1) if total_scores["expression"] else 0,
-        "logic_score": round(sum(total_scores["logic"]) / len(total_scores["logic"]), 1) if total_scores["logic"] else 0,
-        "communication_score": round(sum(total_scores["communication"]) / len(total_scores["communication"]), 1) if total_scores["communication"] else 0,
-    }
-    
-    # 使用 Agent 生成总体评估和建议
+    answered = [(q, a) for q, a in qa_list if a]
+    if not answered:
+        raise ValueError("没有已回答的问题，无法生成评估。")
+
     agent = get_evaluator_agent()
     if agent is None:
-        # 如果 Agent 不可用，返回基础报告
-        return {
-            "overall_score": avg_scores["overall_score"],
-            "overall_assessment": "评估 Agent 不可用，无法生成详细评估。",
-            "overall_suggestions": "请确保 DEEPSEEK_API_KEY 已配置。",
-            "question_evaluations": qa_evaluations,
-            **avg_scores,
-        }
-    
-    # 格式化简历
-    resume_text = _format_resume_for_prompt(resume)
-    
-    # 构建评估摘要
-    eval_summary = []
-    for i, eval_result in enumerate(qa_evaluations, 1):
-        eval_summary.append(
-            f"问题{i}：总体评分 {eval_result.get('overall_score', 0)}分，"
-            f"技术 {eval_result.get('technical_score', 0)}分，"
-            f"表达 {eval_result.get('expression_score', 0)}分，"
-            f"逻辑 {eval_result.get('logic_score', 0)}分，"
-            f"沟通 {eval_result.get('communication_score', 0)}分"
+        raise RuntimeError(
+            "评估 Agent 未初始化。请配置 DEEPSEEK_API_KEY 并确保 Agno 可正常加载。"
         )
-    
-    prompt = f"""请作为专业的面试评估专家，基于以下信息生成综合评估报告。
+
+    resume_text = _format_resume_for_prompt(resume)
+    # 构建问答上下文（控制长度，避免超长）
+    qa_context = []
+    for i, (q, a) in enumerate(answered, 1):
+        ans_preview = (a or "")[:800] + ("..." if len(a or "") > 800 else "")
+        qa_context.append(f"问题{i}：{q}\n回答{i}：{ans_preview}")
+    qa_block = "\n\n".join(qa_context)
+
+    # ---------- 第一步：面试复盘（每道题：问题、出题思路、回答摘要、本题得分、优化建议） ----------
+    replay_prompt = f"""你是一位互联网行业面试评估专家。请根据以下面试内容，为每一道题输出：问题描述、出题思路、用户回答摘要、本题得分(0-100)、优化建议。
 
 【岗位描述】
-{jd}
+{jd[:1500]}
 
 【候选人简历】
-{resume_text}
+{resume_text[:2000]}
 
-【各问题评估结果】
-{chr(10).join(eval_summary)}
+【面试问答】
+{qa_block}
 
-【各维度平均分】
-- 总体评分: {avg_scores['overall_score']}分
-- 技术维度: {avg_scores['technical_score']}分
-- 表达维度: {avg_scores['expression_score']}分
-- 逻辑维度: {avg_scores['logic_score']}分
-- 沟通维度: {avg_scores['communication_score']}分
-
-请生成：
-1. **总体评估** (overall_assessment): 对候选人整体表现的综合评价（200-300字）
-2. **总体建议** (overall_suggestions): 针对候选人的整体改进建议（200-300字）
-
-请严格按照以下 JSON 格式输出：
+请严格按照以下 JSON 格式输出，不要添加任何其他文字。replay 数组顺序与上面问题顺序一致，每项包含 question, question_intent, answer_summary, score, improvement_suggestion。
 {{
-    "overall_assessment": "总体评估内容...",
-    "overall_suggestions": "总体建议内容..."
+  "replay": [
+    {{
+      "question": "题目原文或简要描述",
+      "question_intent": "出题思路说明",
+      "answer_summary": "用户回答摘要",
+      "score": 85,
+      "improvement_suggestion": "本题优化建议"
+    }}
+  ]
 }}"""
-    
+
     try:
-        response = agent.run(prompt)
-        json_str = (response.content or "").strip()
-        
-        # 清理 JSON 字符串
-        if json_str.startswith("```json"):
-            json_str = json_str[7:]
-        if json_str.startswith("```"):
-            json_str = json_str[3:]
-        if json_str.endswith("```"):
-            json_str = json_str[:-3]
-        json_str = json_str.strip()
-        
-        agent_result = json.loads(json_str)
-        
-        return {
-            "overall_score": avg_scores["overall_score"],
-            "overall_assessment": agent_result.get("overall_assessment", ""),
-            "overall_suggestions": agent_result.get("overall_suggestions", ""),
-            "question_evaluations": qa_evaluations,
-            **avg_scores,
-        }
+        resp1 = agent.run(replay_prompt)
+        data1 = _parse_json_from_response(resp1.content or "")
+        replay_raw = data1.get("replay") or []
     except Exception as e:
-        # 如果生成失败，返回基础报告
-        return {
-            "overall_score": avg_scores["overall_score"],
-            "overall_assessment": f"基于评分数据的综合评估（Agent 生成失败: {str(e)}）",
-            "overall_suggestions": "建议查看各问题的详细评估和改进建议。",
-            "question_evaluations": qa_evaluations,
-            **avg_scores,
-        }
+        raise RuntimeError(f"面试复盘生成失败: {e}") from e
+
+    # 补齐 replay 条数与题目一致
+    interview_replay = []
+    for i, (q, a) in enumerate(answered):
+        if i < len(replay_raw):
+            r = replay_raw[i]
+            interview_replay.append({
+                "question": r.get("question") or q,
+                "question_intent": r.get("question_intent") or "",
+                "answer_summary": r.get("answer_summary") or (a[:300] + "..." if (a and len(a) > 300) else (a or "")),
+                "score": _clip_score(float(r.get("score", 0))),
+                "improvement_suggestion": r.get("improvement_suggestion") or "",
+            })
+        else:
+            interview_replay.append({
+                "question": q,
+                "question_intent": "",
+                "answer_summary": (a or "")[:300] + ("..." if len(a or "") > 300 else ""),
+                "score": 0.0,
+                "improvement_suggestion": "",
+            })
+
+    replay_summary = "\n".join(
+        f"题{i+1} 得分{item['score']} 摘要:{item['answer_summary'][:80]}..."
+        for i, item in enumerate(interview_replay)
+    )
+
+    # ---------- 第二步：综合得分、双雷达图、能力分析、总点评与提升建议 ----------
+    tech_keys = ", ".join(TECHNICAL_DIMS)
+    nontech_keys = ", ".join(NON_TECHNICAL_DIMS)
+    report_prompt = f"""你是一位互联网行业面试评估专家。请根据以下面试与复盘信息，输出：综合得分、技术雷达五维度、非技术雷达五维度、能力分析文字、总点评与个人提升建议。
+
+【岗位描述】
+{jd[:1500]}
+
+【候选人简历】
+{resume_text[:2000]}
+
+【面试复盘摘要】
+{replay_summary}
+
+技术雷达五维度（0-100）：语言核心功底(language_core)、数据结构与算法(data_structure_algorithm)、系统设计与架构(system_design)、网络编程与并发(network_concurrency)、工程实践与工具链(engineering_tools)。
+非技术雷达五维度（0-100）：自我认知(self_awareness)、学习能力(learning_ability)、职业规划职业素养(career_professionalism)、团队协作能力(teamwork)、抗压能力(stress_resistance)。
+
+请严格按照以下 JSON 格式输出，不要添加任何其他文字。ability_analysis.technical 的 key 为：{tech_keys}；ability_analysis.non_technical 的 key 为：{nontech_keys}。每个维度的值为一段中文评价文字。
+{{
+  "overall_score": 78.5,
+  "technical_radar": {{
+    "language_core": 80,
+    "data_structure_algorithm": 75,
+    "system_design": 82,
+    "network_concurrency": 70,
+    "engineering_tools": 85
+  }},
+  "non_technical_radar": {{
+    "self_awareness": 80,
+    "learning_ability": 85,
+    "career_professionalism": 75,
+    "teamwork": 82,
+    "stress_resistance": 78
+  }},
+  "ability_analysis": {{
+    "technical": {{
+      "language_core": "对语言核心掌握较好...",
+      "data_structure_algorithm": "...",
+      "system_design": "...",
+      "network_concurrency": "...",
+      "engineering_tools": "..."
+    }},
+    "non_technical": {{
+      "self_awareness": "...",
+      "learning_ability": "...",
+      "career_professionalism": "...",
+      "teamwork": "...",
+      "stress_resistance": "..."
+    }}
+  }},
+  "final_summary": {{
+    "total_comment": "整场面试的总点评，200字左右",
+    "improvement_suggestions": "个人提升建议，200字左右"
+  }}
+}}"""
+
+    try:
+        resp2 = agent.run(report_prompt)
+        data2 = _parse_json_from_response(resp2.content or "")
+    except Exception as e:
+        raise RuntimeError(f"综合评估报告生成失败: {e}") from e
+
+    overall_score = _clip_score(float(data2.get("overall_score", 0)))
+    tr = data2.get("technical_radar") or {}
+    nr = data2.get("non_technical_radar") or {}
+    technical_radar = {k: _clip_score(tr.get(k, 0)) for k in TECHNICAL_DIMS}
+    non_technical_radar = {k: _clip_score(nr.get(k, 0)) for k in NON_TECHNICAL_DIMS}
+
+    ab = data2.get("ability_analysis") or {}
+    ab_tech = ab.get("technical") or {}
+    ab_non = ab.get("non_technical") or {}
+    ability_analysis = {
+        "technical": {k: (ab_tech.get(k) or "") for k in TECHNICAL_DIMS},
+        "non_technical": {k: (ab_non.get(k) or "") for k in NON_TECHNICAL_DIMS},
+    }
+
+    fs = data2.get("final_summary") or {}
+    final_summary = {
+        "total_comment": fs.get("total_comment") or "",
+        "improvement_suggestions": fs.get("improvement_suggestions") or "",
+    }
+
+    return {
+        "session_id": session_id,
+        "overall_score": overall_score,
+        "technical_radar": technical_radar,
+        "non_technical_radar": non_technical_radar,
+        "ability_analysis": ability_analysis,
+        "interview_replay": interview_replay,
+        "final_summary": final_summary,
+    }

@@ -46,25 +46,7 @@ class StructuredResume(BaseModel):
     raw_text: str = Field(default="", description="原始文本（保留）")
 
 
-# ---------- 分析岗位并开场提问 ----------
-
-
-class AnalyzePositionGreetRequest(BaseModel):
-    """分析岗位描述与简历、生成开场问题的请求体。"""
-
-    jd: str = Field(..., description="岗位描述（JD）")
-    resume: str | StructuredResume | dict[str, Any] = Field(
-        ..., description="候选人简历（支持文本字符串或结构化 JSON）"
-    )
-
-
-class AnalyzePositionGreetResponse(BaseModel):
-    """开场问题响应。"""
-
-    question: str = Field(..., description="由 Agent 生成的开场提问")
-
-
-# ----------分析用户回答及情感识别结果，给出分析报告 ----------
+# ---------- 分析用户回答，给出分析报告 ----------
 
 
 class AnalyzeAnswerReportRequest(BaseModel):
@@ -72,8 +54,6 @@ class AnalyzeAnswerReportRequest(BaseModel):
 
     user_answer: str = Field(..., description="用户对该问题的回答内容")
     question_asked: str | None = Field(default=None, description="面试官当时问的问题（可选，便于上下文）")
-    emotion_label: str | None = Field(default=None, description="情感识别结果标签（C 提供，如 confident/nervous/neutral）")
-    emotion_confidence: float | None = Field(default=None, ge=0.0, le=1.0, description="情感识别置信度（0~1）")
     jd: str | None = Field(default=None, description="岗位描述（可选，便于结合岗位匹配度）")
     resume: str | StructuredResume | dict[str, Any] | None = Field(
         default=None, description="候选人简历（可选，支持文本字符串或结构化 JSON）"
@@ -83,7 +63,7 @@ class AnalyzeAnswerReportRequest(BaseModel):
 class AnalyzeAnswerReportResponse(BaseModel):
     """分析报告响应。"""
 
-    report: str = Field(..., description="针对用户回答与情感的分析报告全文")
+    report: str = Field(..., description="针对用户回答的分析报告全文")
 
 
 # ---------- 语音识别 / 情感识别（预留接口） ----------
@@ -147,18 +127,16 @@ class NextQuestionRequest(BaseModel):
     """获取下一个问题请求"""
 
     session_id: str = Field(..., description="会话 ID")
-    user_answer: str = Field(..., description="用户对上一个问题的回答")
-    emotion_label: str | None = Field(default=None, description="情感识别结果标签（可选）")
-    emotion_confidence: float | None = Field(
-        default=None, ge=0.0, le=1.0, description="情感识别置信度（0~1，可选）"
-    )
+    user_answer: str = Field(..., description="用户对上一个问题/开场表述的回答")
 
 
 class NextQuestionResponse(BaseModel):
     """获取下一个问题响应"""
 
-    question: str = Field(..., description="下一个问题")
+    question: str = Field(..., description="下一个问题或结束语（当 interview_ended 为 True 时为结束语）")
     question_number: int = Field(..., description="问题序号（第几题）")
+    interview_ended: bool = Field(default=False, description="本场面试是否已结束（如已达问题上限）")
+    end_message: str | None = Field(default=None, description="面试结束时的提示语，仅当 interview_ended 为 True 时有值")
 
 
 class SessionSummaryResponse(BaseModel):
@@ -172,52 +150,66 @@ class SessionSummaryResponse(BaseModel):
     qa_history: list[dict[str, Any]] = Field(..., description="问答历史")
 
 
-# ---------- 评估相关模型 ----------
+# ---------- 面试评估结果（前端「查看面试结果」唯一使用） ----------
 
 
-class SingleAnswerEvaluationRequest(BaseModel):
-    """单题评估请求"""
+class TechnicalRadar(BaseModel):
+    """技术层面雷达图，五维度 0-100"""
 
-    session_id: str = Field(..., description="会话 ID")
-    question_number: int = Field(..., ge=1, description="问题序号（从1开始）")
-    emotion_analysis: str | None = Field(
-        default=None, description="情感分析结果字符串（可选，预留）"
+    language_core: float = Field(..., ge=0.0, le=100.0, description="语言核心功底（如 C++/Java 等）")
+    data_structure_algorithm: float = Field(..., ge=0.0, le=100.0, description="数据结构与算法")
+    system_design: float = Field(..., ge=0.0, le=100.0, description="系统设计与架构")
+    network_concurrency: float = Field(..., ge=0.0, le=100.0, description="网络编程与并发")
+    engineering_tools: float = Field(..., ge=0.0, le=100.0, description="工程实践与工具链")
+
+
+class NonTechnicalRadar(BaseModel):
+    """非技术层面雷达图，五维度 0-100"""
+
+    self_awareness: float = Field(..., ge=0.0, le=100.0, description="自我认知")
+    learning_ability: float = Field(..., ge=0.0, le=100.0, description="学习能力")
+    career_professionalism: float = Field(..., ge=0.0, le=100.0, description="职业规划与职业素养")
+    teamwork: float = Field(..., ge=0.0, le=100.0, description="团队协作能力")
+    stress_resistance: float = Field(..., ge=0.0, le=100.0, description="抗压能力")
+
+
+class AbilityAnalysis(BaseModel):
+    """能力分析文字：技术与非技术各维度一段评价"""
+
+    technical: dict[str, str] = Field(
+        ...,
+        description="技术各维度评价，key 同 TechnicalRadar 字段名：language_core, data_structure_algorithm, system_design, network_concurrency, engineering_tools",
+    )
+    non_technical: dict[str, str] = Field(
+        ...,
+        description="非技术各维度评价，key 同 NonTechnicalRadar 字段名：self_awareness, learning_ability, career_professionalism, teamwork, stress_resistance",
     )
 
 
-class SingleAnswerEvaluationResponse(BaseModel):
-    """单题评估响应"""
+class InterviewReplayItem(BaseModel):
+    """面试复盘单条：问题、出题思路、回答摘要、本题得分、优化建议"""
 
-    question_number: int = Field(..., description="问题序号")
-    question: str = Field(..., description="问题内容")
-    answer: str = Field(..., description="回答内容")
-    overall_score: float = Field(..., ge=0.0, le=100.0, description="总体评分（0-100）")
-    technical_score: float = Field(..., ge=0.0, le=100.0, description="技术维度评分（0-100）")
-    expression_score: float = Field(..., ge=0.0, le=100.0, description="表达维度评分（0-100）")
-    logic_score: float = Field(..., ge=0.0, le=100.0, description="逻辑维度评分（0-100）")
-    communication_score: float = Field(
-        ..., ge=0.0, le=100.0, description="沟通维度评分（0-100）"
-    )
-    improvement_suggestions: str = Field(..., description="AI改进建议")
+    question: str = Field(..., description="问题描述")
+    question_intent: str = Field(..., description="出题思路")
+    answer_summary: str = Field(..., description="用户回答摘要")
+    score: float = Field(..., ge=0.0, le=100.0, description="本题得分")
+    improvement_suggestion: str = Field(..., description="优化建议")
 
 
-class ComprehensiveEvaluationRequest(BaseModel):
-    """综合评估请求"""
+class FinalSummary(BaseModel):
+    """总点评与个人提升建议"""
 
-    session_id: str = Field(..., description="会话 ID")
+    total_comment: str = Field(..., description="整个面试的总点评")
+    improvement_suggestions: str = Field(..., description="个人提升建议")
 
 
-class ComprehensiveEvaluationResponse(BaseModel):
-    """综合评估响应"""
+class InterviewEvaluationResponse(BaseModel):
+    """面试评估结果（查看面试结果接口返回）"""
 
     session_id: str = Field(..., description="会话 ID")
-    overall_score: float = Field(..., ge=0.0, le=100.0, description="最终总分（所有问题的平均分）")
-    overall_assessment: str = Field(..., description="总体评估")
-    overall_suggestions: str = Field(..., description="总体建议")
-    # 各维度平均分
-    technical_score: float = Field(..., ge=0.0, le=100.0, description="技术维度平均分")
-    expression_score: float = Field(..., ge=0.0, le=100.0, description="表达维度平均分")
-    logic_score: float = Field(..., ge=0.0, le=100.0, description="逻辑维度平均分")
-    communication_score: float = Field(..., ge=0.0, le=100.0, description="沟通维度平均分")
-    # 每道题的详细评估
-    question_evaluations: list[dict[str, Any]] = Field(..., description="每道题的评估结果列表")
+    overall_score: float = Field(..., ge=0.0, le=100.0, description="综合得分")
+    technical_radar: TechnicalRadar = Field(..., description="技术层面雷达图五维度")
+    non_technical_radar: NonTechnicalRadar = Field(..., description="非技术层面雷达图五维度")
+    ability_analysis: AbilityAnalysis = Field(..., description="技术/非技术各维度能力分析文字")
+    interview_replay: list[InterviewReplayItem] = Field(..., description="面试复盘：每道题的问题、出题思路、回答摘要、得分、优化建议")
+    final_summary: FinalSummary = Field(..., description="总点评与个人提升建议")

@@ -133,7 +133,7 @@ INFO:     Application startup complete.
 **方式一：使用浏览器（最简单）**
 
 1. 访问 http://127.0.0.1:8000/docs
-2. 找到 `POST /api/interview/analyze-position-greet` 接口
+2. 找到 `POST /api/interview/create-session` 接口（创建会话并获取开场表述）
 3. 点击 "Try it out"
 4. 填写测试数据：
    ```json
@@ -143,12 +143,12 @@ INFO:     Application startup complete.
    }
    ```
 5. 点击 "Execute" 执行
-6. 查看响应结果
+6. 查看响应结果（含 `session_id` 和 `first_question`）
 
 **方式二：使用 curl**
 
 ```bash
-curl -X POST "http://127.0.0.1:8000/api/interview/analyze-position-greet" \
+curl -X POST "http://127.0.0.1:8000/api/interview/create-session" \
   -H "Content-Type: application/json" \
   -d '{
     "jd": "后端开发工程师，要求 Python 和分布式系统经验",

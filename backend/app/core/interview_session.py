@@ -18,7 +18,6 @@ class QAPair:
     answer: str | None = None
     timestamp: datetime = field(default_factory=datetime.now)
     evaluation: dict[str, Any] | None = None  # 评估结果
-    emotion_analysis: str | None = None  # 情感分析结果（字符串）
 
 
 @dataclass
@@ -31,9 +30,9 @@ class InterviewSession:
     created_at: datetime = field(default_factory=datetime.now)
     updated_at: datetime = field(default_factory=datetime.now)
     
-    def add_qa(self, question: str, answer: str | None = None, emotion_analysis: str | None = None):
+    def add_qa(self, question: str, answer: str | None = None):
         """添加问答对"""
-        qa = QAPair(question=question, answer=answer, emotion_analysis=emotion_analysis)
+        qa = QAPair(question=question, answer=answer)
         self.qa_history.append(qa)
         self.updated_at = datetime.now()
     
@@ -56,6 +55,9 @@ class InterviewSession:
             return self.qa_history[-1].answer
         return None
 
+
+# 单场面试问题数量上限
+MAX_QUESTIONS = 20
 
 # 内存存储（生产环境建议使用 Redis 或数据库）
 _sessions: dict[str, InterviewSession] = {}
@@ -97,84 +99,75 @@ def get_session(session_id: str) -> InterviewSession | None:
     return _sessions.get(session_id)
 
 
-def update_session_answer(session_id: str, answer: str, emotion_analysis: str | None = None) -> bool:
+def update_session_answer(session_id: str, answer: str) -> bool:
     """
-    更新会话中最后一个问题的回答
-    
+    更新会话中最后一个问题的回答。
+
     Args:
         session_id: 会话 ID
         answer: 用户回答
-        emotion_analysis: 情感分析结果（可选）
-        
+
     Returns:
         是否更新成功
     """
     session = _sessions.get(session_id)
     if not session or not session.qa_history:
         return False
-    
-    # 更新最后一个问答对的回答和情感分析
+
     session.qa_history[-1].answer = answer
-    if emotion_analysis:
-        session.qa_history[-1].emotion_analysis = emotion_analysis
     session.updated_at = datetime.now()
     return True
 
 
 def generate_next_question(
-    session_id: str,
-    user_answer: str,
-    emotion_label: str | None = None,
-    emotion_confidence: float | None = None,
-    emotion_analysis: str | None = None,
-) -> str:
+    session_id: str, user_answer: str
+) -> tuple[str | None, bool, str | None]:
     """
-    根据用户回答生成下一个问题
-    
+    根据用户回答生成下一个问题，或判定面试结束。
+
+    开场表述（如「请先做个自我介绍」）由 create_interview_session 时通过 initial_question 写入；
+    用户回答后调用本函数会更新该回答并生成下一题。最多问 MAX_QUESTIONS 题；若 Agent 认为技术、非技术、项目等已充分考察也可提前结束；达到上限时强制结束。
+
     Args:
         session_id: 会话 ID
-        user_answer: 用户对上一个问题的回答
-        emotion_label: 情感标签（可选，兼容旧接口）
-        emotion_confidence: 情感置信度（可选，兼容旧接口）
-        emotion_analysis: 情感分析结果字符串（可选，新接口）
-        
+        user_answer: 用户对上一个问题/开场表述的回答
+
     Returns:
-        下一个问题
+        (next_question, interview_ended, end_message)
+        - 未结束：next_question 为下一题，interview_ended=False，end_message=None
+        - 已结束：next_question=None，interview_ended=True，end_message 为结束语
     """
     session = get_session(session_id)
     if not session:
         raise ValueError(f"会话不存在: {session_id}")
-    
-    # 更新最后一个问题的回答和情感分析
-    update_session_answer(session_id, user_answer, emotion_analysis)
-    
+
+    update_session_answer(session_id, user_answer)
+
+    # 达到问题上限则结束面试，不再生成新问题
+    if len(session.qa_history) >= MAX_QUESTIONS:
+        return (None, True, "本次面试问题已达上限，感谢您的参与。")
+
     agent = get_interview_agent()
     if agent is None:
         raise RuntimeError(
             "Agent 未初始化，无法生成问题。请配置 DEEPSEEK_API_KEY 并确保 Agno 可正常加载。"
         )
-    
-    # 格式化简历
+
     resume_text = _format_resume_for_prompt(session.resume)
-    
-    # 构建历史对话上下文
+    current_count = len(session.qa_history)
+    remaining = MAX_QUESTIONS - current_count
+
     history_context = []
     for i, qa in enumerate(session.qa_history, 1):
         history_context.append(f"问题{i}：{qa.question}")
         if qa.answer:
             history_context.append(f"回答{i}：{qa.answer}")
-    
     history_text = "\n".join(history_context) if history_context else "（这是第一个问题）"
-    
-    # 构建提示词
-    emotion_info = ""
-    if emotion_label is not None or emotion_confidence is not None:
-        emo = f"情感标签: {emotion_label or '未提供'}"
-        if emotion_confidence is not None:
-            emo += f", 置信度: {emotion_confidence:.2f}"
-        emotion_info = f"\n【情感识别结果】{emo}"
-    
-    prompt = f"""你是一位专业的互联网技术面试官，正在进行一场技术面试。
+
+    # 面试结束标记：Agent 若选择提前结束，需在回复开头输出此标记，后接结束语
+    END_MARKER = "【面试结束】"
+
+    prompt = f"""你是一位专业的互联网行业求职面试官，正在进行一场面试。本场面试**最多** {MAX_QUESTIONS} 题，当前已问 {current_count} 题，剩余约 {remaining} 题。
 
 【岗位描述】
 {session.jd}
@@ -184,26 +177,29 @@ def generate_next_question(
 
 【面试历史对话】
 {history_text}
-{emotion_info}
 
-请根据以上信息，特别是候选人刚才的回答，生成下一个问题。
+请根据以上信息，在以下两种输出中二选一：
 
-要求：
-1. 问题应该与岗位要求和候选人背景相关
-2. 可以基于候选人刚才的回答进行深入追问
-3. 可以考察候选人的技术深度、项目经验、解决问题的能力等
-4. 问题应该循序渐进，由浅入深
-5. 只输出这一道问题，不要其他说明
+**A. 继续提问**：若认为还需考察，请直接输出下一道问题（不要任何前缀或说明）。
+**B. 结束面试**：若认为技术层面、非技术层面、项目经历等已询问得差不多了，可以提前结束。此时请只输出一行：{END_MARKER}本次面试到此结束，感谢您的参与。（结束语可微调，但必须以 {END_MARKER} 开头）
 
-请生成下一个问题："""
-    
+要求（仅当继续提问时）：
+1. 问题应围绕岗位描述、候选人简历（技术栈、项目经历、项目中涉及的技术等）展开，可追问上一问，也可问其他问题。
+2. 除技术外需合理穿插非技术考察（自我认知与岗位匹配、工作经历与项目复盘、职业规划与稳定性、职业素养、团队协作等）。
+3. 避免重复主题，尽量覆盖简历中的主要项目与能力点。
+
+请生成（下一道问题 或 以 {END_MARKER} 开头的结束语）："""
+
     response = agent.run(prompt)
-    next_question = (response.content or "").strip() if response.content else ""
-    
-    # 将新问题添加到会话历史
-    session.add_qa(next_question)
-    
-    return next_question
+    raw = (response.content or "").strip()
+
+    # Agent 选择提前结束：回复以【面试结束】开头
+    if raw.startswith(END_MARKER):
+        end_message = raw[len(END_MARKER) :].strip() or "本次面试到此结束，感谢您的参与。"
+        return (None, True, end_message)
+
+    session.add_qa(raw)
+    return (raw, False, None)
 
 
 def get_session_summary(session_id: str) -> dict[str, Any]:
@@ -225,12 +221,11 @@ def get_session_summary(session_id: str) -> dict[str, Any]:
         "updated_at": session.updated_at.isoformat(),
         "qa_history": [
             {
-        "question": qa.question,
-        "answer": qa.answer,
-        "timestamp": qa.timestamp.isoformat(),
-        "evaluation": qa.evaluation,
-        "emotion_analysis": qa.emotion_analysis,
-    }
-    for qa in session.qa_history
-],
+                "question": qa.question,
+                "answer": qa.answer,
+                "timestamp": qa.timestamp.isoformat(),
+                "evaluation": qa.evaluation,
+            }
+            for qa in session.qa_history
+        ],
     }

@@ -198,7 +198,6 @@ async function startInterview() {
 
 ### 原有接口（仍可用）
 
-- `POST /api/interview/analyze-position-greet` - 生成单个开场问题（无会话）
 - `POST /api/interview/analyze-answer-report` - 分析回答并生成报告（无会话）
 
 ### 新接口（交互式流程）
