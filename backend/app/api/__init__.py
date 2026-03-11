@@ -1,10 +1,5 @@
 """API 路由模块。"""
 
-from fastapi import APIRouter
-
-from app.api.routes import interview_router
-
-api_router = APIRouter(prefix="/api", tags=["api"])
-api_router.include_router(interview_router, prefix="/interview", tags=["interview"])
+from app.api.router import api_router
 
 __all__ = ["api_router"]

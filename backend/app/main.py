@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from dotenv import load_dotenv
 
 from app.api import api_router#从应用路由模块导入所有API路由
-from app.core.agent import get_interview_agent
+from app.services.llm.interviewer import get_interview_agent
 
 load_dotenv()
 

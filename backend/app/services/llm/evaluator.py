@@ -1,49 +1,56 @@
-"""
-面试评估模块
-根据整场面试会话生成评估结果：综合得分、技术/非技术雷达图、能力分析、面试复盘、总点评与提升建议。
-前端仅通过「查看面试结果」接口获取，单题评估等逻辑均为内部调用。
-"""
+"""LLM evaluator service for end-to-end interview evaluation."""
+
 from __future__ import annotations
 
 import json
 import os
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from agno.agent import Agent
-from agno.models.deepseek import DeepSeek
 from dotenv import load_dotenv
 
-from app.core.agent import _format_resume_for_prompt
+from app.services.llm.interviewer import format_resume_for_prompt
 
-# 技术雷达五维度（与 schema 一致）
+if TYPE_CHECKING:
+    from agno.agent import Agent  # pragma: no cover
+else:
+    Agent = Any  # type: ignore[misc,assignment]
+
+
 TECHNICAL_DIMS = [
-    "language_core",           # 语言核心功底
-    "data_structure_algorithm",  # 数据结构与算法
-    "system_design",           # 系统设计与架构
-    "network_concurrency",     # 网络编程与并发
-    "engineering_tools",       # 工程实践与工具链
+    "language_core",
+    "data_structure_algorithm",
+    "system_design",
+    "network_concurrency",
+    "engineering_tools",
 ]
-# 非技术雷达五维度
+
 NON_TECHNICAL_DIMS = [
-    "self_awareness",          # 自我认知
-    "learning_ability",        # 学习能力
-    "project_retrospective",   # 项目复盘能力
-    "teamwork",                # 团队协作能力
-    "stress_resistance",      # 抗压能力
+    "self_awareness",
+    "learning_ability",
+    "project_retrospective",
+    "teamwork",
+    "stress_resistance",
 ]
 
 _evaluator_agent: Agent | None = None
 
 
 def _init_evaluator_agent() -> Agent | None:
-    """初始化评估 Agent。"""
     global _evaluator_agent
     if _evaluator_agent is not None:
         return _evaluator_agent
+
     load_dotenv()
     api_key = os.getenv("DEEPSEEK_API_KEY")
     if not api_key:
         return None
+
+    try:
+        from agno.agent import Agent  # type: ignore
+        from agno.models.deepseek import DeepSeek  # type: ignore
+    except Exception:
+        return None
+
     try:
         model = DeepSeek(id="deepseek-chat", api_key=api_key)
         _evaluator_agent = Agent(
@@ -57,12 +64,10 @@ def _init_evaluator_agent() -> Agent | None:
 
 
 def get_evaluator_agent() -> Agent | None:
-    """返回已初始化的评估 Agent。"""
     return _init_evaluator_agent()
 
 
 def _parse_json_from_response(content: str) -> dict[str, Any]:
-    """从 Agent 回复中提取 JSON，兼容 ```json ... ``` 包裹。"""
     raw = (content or "").strip()
     if raw.startswith("```json"):
         raw = raw[7:]
@@ -78,48 +83,28 @@ def _clip_score(v: float) -> float:
     return round(max(0.0, min(100.0, float(v))), 1)
 
 
-def generate_interview_evaluation(
-    session_id: str,
+def generate_interview_evaluation_llm(
+    *,
     jd: str,
     resume: str | dict[str, Any],
     qa_list: list[tuple[str, str | None]],
 ) -> dict[str, Any]:
-    """
-    根据整场面试会话生成完整评估结果（内部实现，由路由根据 session 调用）。
-
-    Args:
-        session_id: 会话 ID
-        jd: 岗位描述
-        resume: 简历（字典或字符串）
-        qa_list: 问答列表，每项 (question, answer)，answer 为 None 的会跳过
-
-    Returns:
-        符合 InterviewEvaluationResponse 的字典，包含：
-        - session_id, overall_score
-        - technical_radar, non_technical_radar
-        - ability_analysis (technical / non_technical 各维度文字)
-        - interview_replay (每道题：问题、出题思路、回答摘要、本题得分、优化建议)
-        - final_summary (total_comment, improvement_suggestions)
-    """
     answered = [(q, a) for q, a in qa_list if a]
     if not answered:
         raise ValueError("没有已回答的问题，无法生成评估。")
 
     agent = get_evaluator_agent()
     if agent is None:
-        raise RuntimeError(
-            "评估 Agent 未初始化。请配置 DEEPSEEK_API_KEY 并确保 Agno 可正常加载。"
-        )
+        raise RuntimeError("评估 Agent 未初始化。请配置 DEEPSEEK_API_KEY 并确保 Agno 可正常加载。")
 
-    resume_text = _format_resume_for_prompt(resume)
-    # 构建问答上下文（控制长度，避免超长）
+    resume_text = format_resume_for_prompt(resume)
+
     qa_context = []
     for i, (q, a) in enumerate(answered, 1):
         ans_preview = (a or "")[:800] + ("..." if len(a or "") > 800 else "")
         qa_context.append(f"问题{i}：{q}\n回答{i}：{ans_preview}")
     qa_block = "\n\n".join(qa_context)
 
-    # ---------- 第一步：面试复盘（每道题：问题、出题思路、回答摘要、本题得分、优化建议） ----------
     replay_prompt = f"""你是一位互联网行业面试评估专家。请根据以下面试内容，为每一道题输出：问题描述、出题思路、用户回答摘要、本题得分(0-100)、优化建议。
 
 【岗位描述】
@@ -151,33 +136,38 @@ def generate_interview_evaluation(
     except Exception as e:
         raise RuntimeError(f"面试复盘生成失败: {e}") from e
 
-    # 补齐 replay 条数与题目一致
     interview_replay = []
     for i, (q, a) in enumerate(answered):
         if i < len(replay_raw):
             r = replay_raw[i]
-            interview_replay.append({
-                "question": r.get("question") or q,
-                "question_intent": r.get("question_intent") or "",
-                "answer_summary": r.get("answer_summary") or (a[:300] + "..." if (a and len(a) > 300) else (a or "")),
-                "score": _clip_score(float(r.get("score", 0))),
-                "improvement_suggestion": r.get("improvement_suggestion") or "",
-            })
+            interview_replay.append(
+                {
+                    "question": r.get("question") or q,
+                    "question_intent": r.get("question_intent") or "",
+                    "answer_summary": r.get("answer_summary")
+                    or (
+                        (a[:300] + "..." if (a and len(a) > 300) else (a or ""))
+                    ),
+                    "score": _clip_score(float(r.get("score", 0))),
+                    "improvement_suggestion": r.get("improvement_suggestion") or "",
+                }
+            )
         else:
-            interview_replay.append({
-                "question": q,
-                "question_intent": "",
-                "answer_summary": (a or "")[:300] + ("..." if len(a or "") > 300 else ""),
-                "score": 0.0,
-                "improvement_suggestion": "",
-            })
+            interview_replay.append(
+                {
+                    "question": q,
+                    "question_intent": "",
+                    "answer_summary": (a or "")[:300] + ("..." if len(a or "") > 300 else ""),
+                    "score": 0.0,
+                    "improvement_suggestion": "",
+                }
+            )
 
     replay_summary = "\n".join(
         f"题{i+1} 得分{item['score']} 摘要:{item['answer_summary'][:80]}..."
         for i, item in enumerate(interview_replay)
     )
 
-    # ---------- 第二步：综合得分、双雷达图、能力分析、总点评与提升建议 ----------
     tech_keys = ", ".join(TECHNICAL_DIMS)
     nontech_keys = ", ".join(NON_TECHNICAL_DIMS)
     report_prompt = f"""你是一位互联网行业面试评估专家。请根据以下面试与复盘信息，输出：综合得分、技术雷达五维度、非技术雷达五维度、能力分析文字、总点评与个人提升建议。
@@ -260,7 +250,6 @@ def generate_interview_evaluation(
     }
 
     return {
-        "session_id": session_id,
         "overall_score": overall_score,
         "technical_radar": technical_radar,
         "non_technical_radar": non_technical_radar,
@@ -268,3 +257,4 @@ def generate_interview_evaluation(
         "interview_replay": interview_replay,
         "final_summary": final_summary,
     }
+

@@ -1,0 +1,158 @@
+## app/ 后端应用结构说明
+
+本目录为 FastAPI 后端应用包（`app`）。HTTP 路由在 `api/`，业务逻辑在 `services/`，请求/响应模型在 `schemas/`。
+
+### 目录结构与职责
+
+```text
+app/
+├── __init__.py
+├── main.py
+├── api/
+│   ├── __init__.py
+│   ├── router.py
+│   └── v1/
+│       ├── __init__.py
+│       ├── api.py
+│       └── endpoints/
+│           ├── __init__.py
+│           └── interview.py
+├── schemas/
+│   ├── __init__.py
+│   └── interview/
+│       ├── __init__.py
+│       ├── analysis.py
+│       ├── evaluation.py
+│       ├── resume.py
+│       ├── session.py
+│       ├── stubs.py
+│       └── upload.py
+└── services/
+    ├── __init__.py
+    ├── interview/
+    │   ├── __init__.py
+    │   ├── evaluation.py
+    │   └── session.py
+    ├── llm/
+    │   ├── __init__.py
+    │   ├── evaluator.py
+    │   └── interviewer.py
+    └── resume/
+        ├── __init__.py
+        └── parser.py
+```
+
+#### `app/main.py`
+
+- **作用**：FastAPI 应用入口，注册路由、提供根路径与健康检查。
+- **关键点**：
+  - `lifespan` 启动时预热面试官 Agent（`get_interview_agent`）。
+  - `app.include_router(api_router)` 挂载 `/api` 路由。
+
+#### `app/api/`（HTTP 路由层）
+
+- **`api/__init__.py`**：对外暴露 `api_router`。
+- **`api/router.py`**：聚合应用 API 路由，统一加前缀 `/api`，并挂载 v1。
+- **`api/v1/api.py`**：v1 路由聚合，把面试域 endpoints 挂载到 `/interview`。
+- **`api/v1/endpoints/interview.py`**：面试相关接口实现（会话、简历解析、评估、单题分析、预留接口）。
+
+#### `app/services/`（业务逻辑层）
+
+- **`services/interview/session.py`**：
+  - **会话管理**：内存存储 `_sessions`，数据结构 `InterviewSession`/`QAPair`
+  - **交互式面试**：创建会话、记录问答、生成下一题、控制最多 20 题与提前结束逻辑
+- **`services/interview/evaluation.py`**：
+  - **评估编排**：包装 LLM 输出，补齐 `session_id` 等字段，供 API 层直接返回
+- **`services/llm/interviewer.py`**：
+  - **面试官 Agent**：开场问题生成、单题回答分析报告
+  - **简历提示词格式化**：将文本/结构化简历统一转为 prompt 文本
+- **`services/llm/evaluator.py`**：
+  - **评估 Agent**：整场面试评估（两阶段：逐题复盘 → 综合评分与双雷达/建议）
+- **`services/resume/parser.py`**：
+  - **简历解析**：PDF 提取文本（`pdfplumber`）→ LLM 结构化（若 Agent 不可用则返回“空壳结构 + raw_text”）
+
+> 说明：LLM 相关服务会读取环境变量 `DEEPSEEK_API_KEY` 并使用 Agno + DeepSeek 模型。若未配置 key 或运行环境缺少依赖，对应能力会返回不可用（接口层会以 503/400 等形式提示）。
+
+#### `app/schemas/`（Pydantic 模型层）
+
+- **`schemas/__init__.py`**：聚合导出（可选使用）。
+- **`schemas/interview/`**：按功能拆分：
+  - **`resume.py`**：结构化简历相关模型（`StructuredResume` 等）
+  - **`session.py`**：创建会话/下一题/会话摘要的请求响应模型
+  - **`evaluation.py`**：整场评估结果模型（双雷达、复盘条目、总结建议等）
+  - **`analysis.py`**：单题回答分析报告模型
+  - **`upload.py`**：简历上传解析接口响应模型
+  - **`stubs.py`**：预留接口模型（情感识别、追问/压力面）
+
+---
+
+## 前端对接 API（已实现）
+
+> 所有路径均以服务地址为前缀，例如 `http://127.0.0.1:8000`。下列为**前端需要对接**的业务接口（不包含 `/docs`、`/openapi.json` 等文档/调试入口）。
+
+### 1) 上传并解析简历（PDF → 结构化 JSON）
+
+- **POST** `/api/interview/parse-resume`
+- **Content-Type**：`multipart/form-data`
+- **表单字段**：
+  - **file**：PDF 文件
+- **响应**：`ParseResumeResponse`
+  - `structured_resume`：结构化简历（可直接用于 `create-session` 的 `resume` 字段）
+  - `raw_text`：从 PDF 提取的原始文本
+
+### 2) 创建面试会话并获取第一题（开场）
+
+- **POST** `/api/interview/create-session`
+- **请求体**：`CreateSessionRequest`
+  - `jd`：岗位描述
+  - `resume`：简历（支持纯文本字符串或结构化 JSON）
+- **响应**：`CreateSessionResponse`
+  - `session_id`
+  - `first_question`
+
+### 3) 提交回答并获取下一题（或结束语）
+
+- **POST** `/api/interview/next-question`
+- **请求体**：`NextQuestionRequest`
+  - `session_id`
+  - `user_answer`
+- **响应**：`NextQuestionResponse`
+  - `question`：下一题文本；若 `interview_ended=true` 则为结束语
+  - `question_number`：当前已问题数
+  - `interview_ended`：是否结束
+  - `end_message`：结束语（仅结束时有值）
+
+### 4) 获取会话详情（问答历史）
+
+- **GET** `/api/interview/session/{session_id}`
+- **响应**：`SessionSummaryResponse`
+  - `qa_history`：问答列表（问题、回答、时间戳等）
+
+### 5) 获取整场面试评估结果（结果页唯一接口）
+
+- **GET** `/api/interview/session/{session_id}/evaluation`
+- **说明**：要求会话内至少有已回答的问题；评估会调用 LLM 生成。
+- **响应**：`InterviewEvaluationResponse`
+  - `overall_score`
+  - `technical_radar`（技术五维）
+  - `non_technical_radar`（非技术五维）
+  - `ability_analysis`（各维度文字评价）
+  - `interview_replay`（逐题复盘：意图/摘要/得分/建议）
+  - `final_summary`（总点评与提升建议）
+
+### 6) 单题回答分析报告（可用于“答案点评/复盘”）
+
+- **POST** `/api/interview/analyze-answer-report`
+- **请求体**：`AnalyzeAnswerReportRequest`
+  - `user_answer`（必填）
+  - `question_asked` / `jd` / `resume`（可选，用于增强上下文）
+- **响应**：`AnalyzeAnswerReportResponse`
+  - `report`：报告正文（按 4 段结构输出）
+
+### 7) 预留接口（当前为 stub，占位用）
+
+- **POST** `/api/interview/emotion-stub`
+  - **说明**：情感识别占位，当前固定返回 `neutral`
+- **POST** `/api/interview/follow-up`
+  - **说明**：追问/压力面占位，当前固定返回一条追问
+

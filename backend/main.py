@@ -9,8 +9,8 @@ load_dotenv()
 key = os.getenv("DEEPSEEK_API_KEY")
 print(f"✅ 环境变量加载: {key[:8]}..." if key else "❌ DEEPSEEK_API_KEY 未找到")
 
-print("\n🧪 初始化 Agno Agent（通过 app.core）...")
-from app.core.agent import get_interview_agent, analyze_position_and_greet
+print("\n🧪 初始化 Agno Agent（通过 app.services）...")
+from app.services.llm.interviewer import get_interview_agent, analyze_position_and_greet
 
 agent = get_interview_agent()
 print("✅ Agno Agent 初始化成功" if agent else "❌ Agno Agent 初始化失败")
