@@ -184,9 +184,9 @@ def generate_interview_evaluation_llm(
     *,
     jd: str,
     resume: str | dict[str, Any],
-    qa_list: list[tuple[str, str | None]],
+    qa_items: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    answered = [(q, a) for q, a in qa_list if a]
+    answered_items = [item for item in qa_items if item.get("answer")]
     if not answered:
         raise ValueError("没有已回答的问题，无法生成评估。")
 
@@ -196,10 +196,27 @@ def generate_interview_evaluation_llm(
 
     resume_text = format_resume_for_prompt(resume)
 
-    qa_context = []
-    for i, (q, a) in enumerate(answered, 1):
-        ans_preview = (a or "")[:800] + ("..." if len(a or "") > 800 else "")
-        qa_context.append(f"问题{i}：{q}\n回答{i}：{ans_preview}")
+    qa_context: list[str] = []
+    for i, item in enumerate(answered_items, 1):
+        q = item.get("question") or ""
+        a = item.get("answer") or ""
+        meta = item.get("meta") or {}
+        domain = meta.get("domain") or "unknown"
+        is_follow_up = bool(meta.get("is_follow_up", False))
+        reason = meta.get("question_plan_reason") or ""
+        target_caps = meta.get("target_capabilities") or []
+        ans_preview = a[:800] + ("..." if len(a) > 800 else "")
+
+        qa_context.append(
+            "\n".join(
+                [
+                    f"问题{i}（领域: {domain}，是否追问: {is_follow_up}，能力标签: {target_caps}）",
+                    f"原问题：{q}",
+                    f"出题思路（来自 Director）：{reason}",
+                    f"回答{i}：{ans_preview}",
+                ]
+            )
+        )
     qa_block = "\n\n".join(qa_context)
 
     replay_prompt = f"""你是一位互联网行业面试评估专家。请根据以下面试内容，为每一道题输出：问题描述、出题思路、用户回答摘要、本题得分(0-100)、优化建议。
@@ -233,18 +250,23 @@ def generate_interview_evaluation_llm(
     except Exception as e:
         raise RuntimeError(f"面试复盘生成失败: {e}") from e
 
-    interview_replay = []
-    for i, (q, a) in enumerate(answered):
+    interview_replay: list[dict[str, Any]] = []
+    for i, item in enumerate(answered_items):
+        q = item.get("question") or ""
+        a = item.get("answer") or ""
+        meta = item.get("meta") or {}
+        plan_reason = meta.get("question_plan_reason") or ""
         if i < len(replay_raw):
             r = replay_raw[i]
+            question_intent = r.get("question_intent") or plan_reason or ""
+            answer_summary = r.get("answer_summary") or (
+                (a[:300] + "..." if (a and len(a) > 300) else (a or ""))
+            )
             interview_replay.append(
                 {
                     "question": r.get("question") or q,
-                    "question_intent": r.get("question_intent") or "",
-                    "answer_summary": r.get("answer_summary")
-                    or (
-                        (a[:300] + "..." if (a and len(a) > 300) else (a or ""))
-                    ),
+                    "question_intent": question_intent,
+                    "answer_summary": answer_summary,
                     "score": _clip_score(float(r.get("score", 0))),
                     "improvement_suggestion": r.get("improvement_suggestion") or "",
                 }
@@ -253,7 +275,7 @@ def generate_interview_evaluation_llm(
             interview_replay.append(
                 {
                     "question": q,
-                    "question_intent": "",
+                    "question_intent": plan_reason,
                     "answer_summary": (a or "")[:300] + ("..." if len(a or "") > 300 else ""),
                     "score": 0.0,
                     "improvement_suggestion": "",

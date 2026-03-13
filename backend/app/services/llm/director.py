@@ -24,7 +24,7 @@ def suggest_next_question_plan(
     remaining: int,
 ) -> dict[str, Any]:
     """
-    Director Supervisor：基于 JD/简历 + 历史问答 + 感知结果，选择本轮 active director，
+    Director Supervisor：基于 JD/简历 + 历史问答，选择本轮 active director，
     并返回结构化 question_plan。
 
     返回结构示例：

@@ -1,6 +1,6 @@
 """Interactive interview session schemas."""
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -13,6 +13,10 @@ class CreateSessionRequest(BaseModel):
     jd: str = Field(..., description="岗位描述（JD）")
     resume: str | StructuredResume | dict[str, Any] = Field(
         ..., description="候选人简历（支持文本字符串或结构化 JSON）"
+    )
+    pressure_mode: Literal["gentle", "normal", "stress"] | None = Field(
+        default=None,
+        description="会话级压力模式：gentle（温柔）/ normal（正常）/ stress（压力）；为空则使用默认模式 normal",
     )
 
 

@@ -12,7 +12,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from app.services.llm.director import suggest_next_question_plan
-from app.services.llm.perception import analyze_perception_signals
 
 if TYPE_CHECKING:
     from agno.workflow import Workflow  # pragma: no cover
@@ -37,15 +36,9 @@ class InterviewWorkflow(Workflow):
         history_text: str,
         current_count: int,
         remaining: int,
-        perception_signals: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """运行一轮“小型工作流”，返回下一题的 question_plan 和上下文。"""
-        # 1) 感知层：把非语言信号转成结构化感知结果
-        perception = analyze_perception_signals(
-            signals=perception_signals or {},
-        )
-
-        # 2) Director Supervisor：综合 JD/简历 + 历史问答，选定本轮 active director
+        # Director Supervisor：综合 JD/简历 + 历史问答，选定本轮 active director
         plan_result = suggest_next_question_plan(
             jd=jd,
             resume=resume,
@@ -58,7 +51,6 @@ class InterviewWorkflow(Workflow):
             "question_plan": plan_result.get("question_plan") or {},
             "chosen_domain": plan_result.get("chosen_domain") or "unknown",
             "supervisor_reason": plan_result.get("supervisor_reason") or "",
-            "perception": perception,
         }
 
 
@@ -69,7 +61,6 @@ def plan_next_question_with_workflow(
     history_text: str,
     current_count: int,
     remaining: int,
-    perception_signals: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """供 service 层调用的便捷函数。
 
@@ -92,6 +83,5 @@ def plan_next_question_with_workflow(
         history_text=history_text,
         current_count=current_count,
         remaining=remaining,
-        perception_signals=perception_signals,
     )
 

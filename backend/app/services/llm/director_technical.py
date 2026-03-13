@@ -100,6 +100,7 @@ def suggest_technical_direction(
     history_text: str,
     current_count: int,
     remaining: int,
+    depth_hint: str | None = None,
 ) -> dict[str, Any]:
     """返回技术向 question_plan（包含问题草稿与出题理由等）。
 
@@ -121,6 +122,14 @@ def suggest_technical_direction(
     resume_text = format_resume_for_prompt(resume)
     rag_hint = router_rag_tech_context(jd=jd, resume_text=resume_text, history_text=history_text)
 
+    depth_block = ""
+    if depth_hint:
+        depth_block = f"""
+【本轮深挖方向提示】
+{depth_hint}
+
+请优先围绕上述深挖方向设计本轮问题草稿与 depth_plan（若需要，可以继续给出 2-3 层更深入的追问方向）。"""
+
     prompt = f"""你是 Director Agent1（技术面试官/技术策略），负责为下一题生成【技术向提问计划】。
 
 【岗位描述】
@@ -137,6 +146,7 @@ def suggest_technical_direction(
 
 【技术知识增强（Router RAG，可能为空）】
 {rag_hint or "（暂无检索到的增强要点，可忽略。）"}
+{depth_block}
 
 请你输出一个 JSON 对象，严格遵循以下格式（字段不能省略，可以用空字符串或空数组）：
 {{
@@ -165,18 +175,47 @@ def suggest_technical_direction(
         plan = _parse_json_from_response(response.content or "")
         if isinstance(plan, dict):
             plan.setdefault("domain", "technical")
+            # 强制兜底：确保 question_draft 不为空
+            if not (plan.get("question_draft") or "").strip():
+                plan["question_draft"] = _fallback_technical_question(jd=jd, resume_text=resume_text)
+                plan.setdefault(
+                    "reason",
+                    "LLM 未返回有效问题草稿，已使用规则模板生成技术问题草稿作为兜底。",
+                )
+                plan.setdefault("depth_plan", [])
+                plan.setdefault("target_capabilities", [])
+                plan.setdefault("is_follow_up", False)
+                plan.setdefault("is_final_question", False)
             return plan
     except Exception:
         pass
 
-    # 兜底：如果 LLM 解析失败，返回一个最小 plan
+    # 兜底：如果 LLM 解析失败，返回一个最小 plan（且保证 question_draft 非空）
     return {
         "domain": "technical",
-        "question_draft": "",
-        "reason": "",
+        "question_draft": _fallback_technical_question(jd=jd, resume_text=resume_text),
+        "reason": "LLM 解析失败，使用规则模板生成技术问题草稿作为兜底。",
         "depth_plan": [],
         "target_capabilities": [],
         "is_follow_up": False,
         "is_final_question": False,
     }
+
+
+def _fallback_technical_question(*, jd: str, resume_text: str) -> str:
+    """
+    规则兜底：在 LLM 不可用或输出不规范时，仍然给出可直接发问的技术问题草稿。
+    """
+    # 轻量启发式：根据 JD 关键词选一个常见技术面切题问题
+    jd_lower = (jd or "").lower()
+    if "分布式" in jd or "distributed" in jd_lower:
+        return "请你结合一个项目，讲讲你在分布式系统里如何处理一致性、可用性与延迟之间的取舍？"
+    if "并发" in jd or "concurrency" in jd_lower:
+        return "请你解释一下你在项目中是如何处理并发与线程安全问题的，并举一个具体例子说明。"
+    if "数据库" in jd or "mysql" in jd_lower or "sql" in jd_lower:
+        return "请你讲讲一次你在数据库层面做过的性能优化：你如何定位瓶颈、做了哪些改动、效果如何？"
+    if "缓存" in jd or "redis" in jd_lower:
+        return "请你结合项目说明缓存的使用方式，并解释你如何处理缓存一致性与缓存击穿/雪崩问题。"
+    # 默认通用技术题
+    return "请你挑一个你最熟悉的项目，讲讲它的核心架构设计，以及你认为其中最关键的技术挑战是什么、你是怎么解决的？"
 

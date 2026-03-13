@@ -98,6 +98,7 @@ def suggest_behavioral_direction(
     history_text: str,
     current_count: int,
     remaining: int,
+    star_hint: str | None = None,
 ) -> dict[str, Any]:
     """返回非技术/行为面的 question_plan。"""
     agent = get_director_behavior_agent()
@@ -106,6 +107,14 @@ def suggest_behavioral_direction(
 
     resume_text = format_resume_for_prompt(resume)
     rag_hint = rag_behavior_context(jd=jd, resume_text=resume_text, history_text=history_text)
+
+    star_block = ""
+    if star_hint:
+        star_block = f"""
+【本轮 STAR 深挖方向提示】
+{star_hint}
+
+请优先围绕上述 STAR 维度设计本轮问题草稿与 star_plan（若需要，可以继续给出 2-3 层更深入的追问方向）。"""
 
     prompt = f"""你是 Director Agent2（非技术面试官/行为面策略），负责为下一题生成【行为面/软技能提问计划】。
 
@@ -123,6 +132,7 @@ def suggest_behavioral_direction(
 
 【行为面知识增强（RAG，可能为空）】
 {rag_hint or "（暂无检索到的增强要点，可忽略。）"}
+{star_block}
 
 请你输出一个 JSON 对象，严格遵循以下格式（字段不能省略，可以用空字符串或空数组）：
 {{
@@ -152,17 +162,41 @@ def suggest_behavioral_direction(
         plan = _parse_json_from_response(response.content or "")
         if isinstance(plan, dict):
             plan.setdefault("domain", "non_technical")
+            if not (plan.get("question_draft") or "").strip():
+                plan["question_draft"] = _fallback_behavioral_question(jd=jd)
+                plan.setdefault(
+                    "reason",
+                    "LLM 未返回有效问题草稿，已使用规则模板生成行为面问题草稿作为兜底。",
+                )
+                plan.setdefault("star_plan", [])
+                plan.setdefault("target_capabilities", [])
+                plan.setdefault("is_follow_up", False)
+                plan.setdefault("is_final_question", False)
             return plan
     except Exception:
         pass
 
     return {
         "domain": "non_technical",
-        "question_draft": "",
-        "reason": "",
+        "question_draft": _fallback_behavioral_question(jd=jd),
+        "reason": "LLM 解析失败，使用规则模板生成行为面问题草稿作为兜底。",
         "star_plan": [],
         "target_capabilities": [],
         "is_follow_up": False,
         "is_final_question": False,
     }
+
+
+def _fallback_behavioral_question(*, jd: str) -> str:
+    """
+    规则兜底：在 LLM 不可用或输出不规范时，仍然给出可直接发问的行为面问题草稿。
+    """
+    # 根据 JD 关键词选择更贴近岗位的软技能方向
+    if "协作" in jd or "团队" in jd:
+        return "请你分享一次团队协作中出现分歧或冲突的经历，你当时的目标是什么、做了哪些行动、最终结果和复盘是什么？"
+    if "抗压" in jd or "压力" in jd:
+        return "请你分享一次你在高压力或紧急截止期下推进工作的经历，你如何安排优先级、如何沟通协调、结果如何？"
+    if "学习" in jd or "成长" in jd:
+        return "请你举例说明你最近一次快速学习并落地新技术/新领域的经历，你是如何学习、如何验证效果的？"
+    return "请你分享一次你负责的项目经历：当时的背景和目标是什么、你具体做了什么、结果如何，以及你从中学到了什么？"
 

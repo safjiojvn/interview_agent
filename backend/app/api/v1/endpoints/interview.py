@@ -44,6 +44,7 @@ def post_create_session(body: CreateSessionRequest) -> CreateSessionResponse:
             jd=body.jd,
             resume=resume_input,
             initial_question=first_question,
+            pressure_mode=body.pressure_mode,
         )
         return CreateSessionResponse(session_id=session_id, first_question=first_question)
     except RuntimeError as e:
@@ -127,11 +128,22 @@ def get_session_evaluation(session_id: str) -> InterviewEvaluationResponse:
         resume_input = resume_input.dict()
 
     try:
+        # 带上每题的 meta（来自 Director 输出），供评估阶段使用出题意图/能力标签等信息
+        qa_with_meta: list[dict[str, Any]] = []
+        for qa in session.qa_history:
+            qa_with_meta.append(
+                {
+                    "question": qa.question,
+                    "answer": qa.answer,
+                    "meta": qa.meta or {},
+                }
+            )
+
         result = generate_interview_evaluation(
             session_id=session_id,
             jd=session.jd,
             resume=resume_input,
-            qa_list=qa_list,
+            qa_items=qa_with_meta,
         )
         return InterviewEvaluationResponse(**result)
     except ValueError as e:

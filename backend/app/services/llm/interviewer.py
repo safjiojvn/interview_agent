@@ -130,59 +130,53 @@ def analyze_position_and_greet(jd: str, resume: str | dict[str, Any] | Any) -> s
     return (response.content or "").strip() if response.content else ""
 
 
-def render_question_from_plan(
-    *,
-    jd: str,
-    resume: str | dict[str, Any] | Any,
-    history_text: str,
-    perception: dict[str, Any] | None,
-    chosen_domain: str,
-    supervisor_reason: str,
-    question_plan: dict[str, Any],
-) -> str:
+def render_question_from_draft(draft_question: str, pressure_mode: str | None = None) -> str:
     """
-    根据 Director Supervisor 选定的 question_plan，生成对候选人自然、流畅的提问语句。
+    将 Director 给出的“问题草稿”渲染为更自然的问话。
 
-    question_plan 预期来自技术/非技术 Director，至少包含：
-    - question_draft: 问题草稿（必须是可对候选人发问的句子）
-    - reason: 出题理由（仅用于复盘与评估，不应在问题中复述）
+    约定：
+    - 输入的 `draft_question` 已经是可直接对候选人发问的句子（Director 负责产出）
+    - 本函数仅做轻量语言润色（不改变考察意图/不引入新主题）
     """
+    draft_question = (draft_question or "").strip()
+    if not draft_question:
+        return ""
+
+    # 压力模式：gentle / normal / stress，可由前端设置并透传进来
+    mode = (pressure_mode or "normal").lower().strip()
+    if mode not in {"gentle", "normal", "stress"}:
+        mode = "normal"
+
     agent = get_interview_agent()
     if agent is None:
-        raise RuntimeError(
-            "Interviewer Agent 未初始化，无法生成面试问题。请配置 DEEPSEEK_API_KEY 并确保 Agno 可正常加载。"
-        )
+        # 无 LLM 能力时，保底仍返回草稿，但这属于降级路径
+        return draft_question
 
-    resume_text = format_resume_for_prompt(resume)
-    perception_struct = perception or {}
-    draft_question = question_plan.get("question_draft", "") or ""
-    question_reason = question_plan.get("reason", "") or ""
+    if mode == "gentle":
+        tone_block = """你处于【温柔模式】：
+- 整体语气温和、鼓励，多用肯定性的开场（例如“刚才那部分你讲得很好，我们再聊聊……”）；
+- 避免过于尖锐或给人压力的措辞。"""
+    elif mode == "stress":
+        tone_block = """你处于【压力模式】：
+- 语气保持专业和克制，但可以更直接、更追问本质；
+- 可以点出候选人回答里可能不清晰或可怀疑的地方，引导对方进一步说明；
+- 避免人身攻击或情绪化措辞。"""
+    else:  # normal
+        tone_block = """你处于【正常模式】：
+- 语气介于温和与压力之间，既保持专业友好，又不过分铺垫；
+- 直接而清晰地提出问题即可。"""
 
-    prompt = f"""你是一位互联网行业面试官，负责用自然、专业的中文与候选人对话。
+    prompt = f"""你是一位互联网行业面试官。下面给你一条“问题草稿”，请在不改变考察意图的前提下，用指定压力模式的语气重新组织成更自然的提问。
 
-【本轮面试背景】
-- 岗位描述：
-{jd}
-- 候选人简历（概览）：
-{resume_text}
-- 已有面试问答历史：
-{history_text}
-- 感知 Agent 的非语言信号总结（仅供你把握语气，不必在问题中提及）：
-{perception_struct}
+{tone_block}
 
-【Director Supervisor 选择】
-- 本轮由领域：{chosen_domain} 面试官主导提问
-- 选择理由：{supervisor_reason}
+【问题草稿】
+{draft_question}
 
-【本轮提问计划（question_plan）】
-- 问题草稿：{draft_question}
-- 出题理由（供评估与复盘使用，不要在问题中复述）：{question_reason}
-
-请你基于上述信息，对候选人说出这一题。要求：
-1. 问题应围绕“问题草稿”表达的含义，可以在措辞上做轻微调整，使其更自然流畅；
-2. 不要改变考察意图，不要引入新的完全无关主题；
-3. 语气友好、专业，像真实面试官一样自然发问；
-4. 只输出你要对候选人说的那一句/一小段话，不要任何解释说明。"""
+要求：
+1. 不要改变问题的考察意图，不要引入新的无关信息；
+2. 可以根据当前模式增加一些的过渡语，但不要太过冗长铺垫；
+3. 只输出你要对候选人说的那一句或一小段话，不要任何解释说明。"""
 
     response = agent.run(prompt)
     return (response.content or "").strip() if response.content else draft_question
