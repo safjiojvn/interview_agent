@@ -21,22 +21,25 @@ app/
 │   ├── __init__.py
 │   └── interview/
 │       ├── __init__.py
-│       ├── analysis.py
 │       ├── evaluation.py
 │       ├── resume.py
 │       ├── session.py
-│       ├── stubs.py
 │       └── upload.py
 └── services/
     ├── __init__.py
     ├── interview/
     │   ├── __init__.py
     │   ├── evaluation.py
-    │   └── session.py
+    │   ├── session.py
+    │   └── workflow.py
     ├── llm/
     │   ├── __init__.py
+    │   ├── director.py
+    │   ├── director_behavioral.py
+    │   ├── director_technical.py
     │   ├── evaluator.py
-    │   └── interviewer.py
+    │   ├── interviewer.py
+    │   └── perception.py
     └── resume/
         ├── __init__.py
         └── parser.py
@@ -54,18 +57,30 @@ app/
 - **`api/__init__.py`**：对外暴露 `api_router`。
 - **`api/router.py`**：聚合应用 API 路由，统一加前缀 `/api`，并挂载 v1。
 - **`api/v1/api.py`**：v1 路由聚合，把面试域 endpoints 挂载到 `/interview`。
-- **`api/v1/endpoints/interview.py`**：面试相关接口实现（会话、简历解析、评估、单题分析、预留接口）。
+- **`api/v1/endpoints/interview.py`**：面试相关接口实现（会话、简历解析、评估）。
 
 #### `app/services/`（业务逻辑层）
 
 - **`services/interview/session.py`**：
   - **会话管理**：内存存储 `_sessions`，数据结构 `InterviewSession`/`QAPair`
-  - **交互式面试**：创建会话、记录问答、生成下一题、控制最多 20 题与提前结束逻辑
+  - **交互式面试**：创建会话、记录问答、生成下一题、控制最多题目数与结束逻辑
+  - **性能优化**：历史对话压缩（仅保留最近 N 轮 + 早期主题摘要）以减少 token
 - **`services/interview/evaluation.py`**：
   - **评估编排**：包装 LLM 输出，补齐 `session_id` 等字段，供 API 层直接返回
+  - **性能优化**：按 `session_id + 问答指纹` 缓存评估结果，避免重复生成
+- **`services/interview/workflow.py`**：
+  - **工作流编排**：将 `Perception Agent` + `Director Supervisor` 串成一轮决策工作流，输出 `question_plan`
 - **`services/llm/interviewer.py`**：
-  - **面试官 Agent**：开场问题生成、单题回答分析报告
-  - **简历提示词格式化**：将文本/结构化简历统一转为 prompt 文本
+-  - **对话 Agent（Interviewer）**：生成开场问候；将 `question_plan` 渲染为对用户自然的提问语句（铺垫/过渡/语气）
+  - **简历提示词格式化**：将文本/结构化简历统一转为 prompt 文本（用于对话上下文）
+- **`services/llm/director.py`**：
+  - **Director Supervisor（团队 Leader）**：基于 JD/简历 + 历史问答 + 感知结果，选择本轮 active director（技术/非技术），并返回结构化 `question_plan`
+- **`services/llm/director_technical.py`**：
+  - **Tech‑Director**：生成技术向 `question_plan`（问题草稿 + 出题理由 + 深挖链路等），支持 Router‑RAG 预留
+- **`services/llm/director_behavioral.py`**：
+  - **Non‑Tech Director**：生成行为/软技能向 `question_plan`（问题草稿 + 出题理由 + STAR 深挖计划等）
+- **`services/llm/perception.py`**：
+  - **Perception Agent**：仅负责将非语言信号（结合 JD/简历上下文）结构化为 `emotion/stress/engagement/...` 等字段，不参与出题
 - **`services/llm/evaluator.py`**：
   - **评估 Agent**：整场面试评估（两阶段：逐题复盘 → 综合评分与双雷达/建议）
 - **`services/resume/parser.py`**：
@@ -80,11 +95,73 @@ app/
   - **`resume.py`**：结构化简历相关模型（`StructuredResume` 等）
   - **`session.py`**：创建会话/下一题/会话摘要的请求响应模型
   - **`evaluation.py`**：整场评估结果模型（双雷达、复盘条目、总结建议等）
-  - **`analysis.py`**：单题回答分析报告模型
   - **`upload.py`**：简历上传解析接口响应模型
-  - **`stubs.py`**：预留接口模型（情感识别、追问/压力面）
 
 ---
+
+## Multi-Agent 架构说明（Agno）
+
+本项目采用“职责明确、松耦合”的 Multi‑Agent 设计，各 Agent 只做自己的事，通过 `Workflow` 与 `Director Supervisor` 协作完成面试推进。
+
+- **Perception Agent（感知）**：`services/llm/perception.py`
+  - **输入**：`signals`（非语言信号：语音情绪/语速/停顿/眼神等）
+  - **输出**：结构化感知结果（如 `emotion_label`、`stress_level`、`engagement_level`、`risk_flags`）
+  - **边界**：不参与“问什么/谁来问”的决策
+
+- **Tech‑Director（技术面试官）**：`services/llm/director_technical.py`
+  - **输出**：技术向 `question_plan`（包含 `question_draft`、`reason`、`depth_plan`、`target_capabilities` 等）
+  - **边界**：只规划技术考察内容与深挖路线，不负责自然语言对话
+
+- **Non‑Tech Director（非技术面试官）**：`services/llm/director_behavioral.py`
+  - **输出**：行为/软技能向 `question_plan`（包含 `question_draft`、`reason`、`star_plan`、`target_capabilities` 等）
+
+- **Director Supervisor（团队 Leader）**：`services/llm/director.py`
+  - **职责**：综合 JD/简历、历史问答、感知结果，选择本轮 **active director**（技术/非技术），并输出最终 `question_plan`
+  - **性能优化**：先选 active director，只调用一次 Director；若失败才 fallback 到另一侧
+
+- **Interviewer（对话 Agent）**：`services/llm/interviewer.py`
+  - **职责**：把 `question_plan.question_draft` 渲染成更自然的提问（语气、铺垫、过渡、节奏），并输出给前端展示
+  - **边界**：不决定考察内容（由 Director 系列负责）
+
+- **Evaluator（评估 Agent）**：`services/llm/evaluator.py`
+  - **职责**：面试结束后输出整场评估（双雷达、逐题复盘、总结建议）
+
+---
+
+## 面试流程与数据传递（端到端）
+
+下面描述前端按钮交互下，后端如何在 Multi‑Agent 之间传递数据并推进面试。
+
+### 1) 开始面试：创建会话并得到第一题
+
+- 前端调用：`POST /api/interview/create-session`（`jd` + `resume`）
+- 后端：
+  - `api/v1/endpoints/interview.py` → `services/interview/session.create_interview_session`
+  - 通过 `Interviewer.analyze_position_and_greet(jd, resume)` 生成 `first_question`
+  - 返回：`session_id` + `first_question`
+
+### 2) 下一题：提交回答并生成下一题（核心链路）
+
+- 前端调用：`POST /api/interview/next-question`（`session_id` + `user_answer`）
+- 后端核心流程：`services/interview/session.generate_next_question`
+  1. **更新会话**：把本轮 `user_answer` 写入 `session.qa_history[-1].answer`
+  2. **压缩历史**：将全量 `qa_history` 压缩为 `history_text`（最近 N 轮 + 早期主题摘要）
+  3. **运行工作流**：`services/interview/workflow.plan_next_question_with_workflow(...)`
+     - Perception：`analyze_perception_signals(signals)` → `perception`
+     - Supervisor：`suggest_next_question_plan(jd, resume, history_text, ...)` → 选 `chosen_domain` + `question_plan`
+  4. **自然语言渲染**：`Interviewer.render_question_from_plan(...)` 将 `question_plan.question_draft` 渲染为最终 `question`
+  5. **写入历史并返回**：将 `question` 追加到 `qa_history`，返回给前端展示
+
+### 3) 查看报告：整场评估
+
+- 前端调用：`GET /api/interview/session/{session_id}/evaluation`
+- 后端：
+  - 从会话读取全量 `qa_history`（只评估已回答的题）
+  - `services/interview/evaluation.generate_interview_evaluation`：
+    - 若命中缓存（问答指纹未变）直接返回
+    - 否则调用 `Evaluator.generate_interview_evaluation_llm(...)` 生成：
+      - `interview_replay`（逐题复盘）
+      - `overall_score`、双雷达、能力分析与总建议
 
 ## 前端对接 API（已实现）
 
@@ -140,19 +217,4 @@ app/
   - `interview_replay`（逐题复盘：意图/摘要/得分/建议）
   - `final_summary`（总点评与提升建议）
 
-### 6) 单题回答分析报告（可用于“答案点评/复盘”）
-
-- **POST** `/api/interview/analyze-answer-report`
-- **请求体**：`AnalyzeAnswerReportRequest`
-  - `user_answer`（必填）
-  - `question_asked` / `jd` / `resume`（可选，用于增强上下文）
-- **响应**：`AnalyzeAnswerReportResponse`
-  - `report`：报告正文（按 4 段结构输出）
-
-### 7) 预留接口（当前为 stub，占位用）
-
-- **POST** `/api/interview/emotion-stub`
-  - **说明**：情感识别占位，当前固定返回 `neutral`
-- **POST** `/api/interview/follow-up`
-  - **说明**：追问/压力面占位，当前固定返回一条追问
 

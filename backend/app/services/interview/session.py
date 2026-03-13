@@ -7,7 +7,12 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from app.services.llm.interviewer import format_resume_for_prompt, get_interview_agent
+from app.services.llm.interviewer import (
+    format_resume_for_prompt,
+    get_interview_agent,
+    render_question_from_plan,
+)
+from app.services.interview.workflow import plan_next_question_with_workflow
 
 
 @dataclass
@@ -44,8 +49,51 @@ class InterviewSession:
         return self.qa_history[-1].answer if self.qa_history else None
 
 
-MAX_QUESTIONS = 20
+MAX_QUESTIONS = 5
 _sessions: dict[str, InterviewSession] = {}
+
+
+def _compact_history_text(
+    qa_history: list[QAPair],
+    *,
+    keep_last_pairs: int = 4,
+    answer_char_limit: int = 400,
+    question_char_limit: int = 200,
+    topic_max: int = 8,
+) -> str:
+    """
+    Compress history to reduce tokens for LLM calls:
+    - Keep the last N QA pairs (full text but truncated per field)
+    - Summarize earlier questions as a topic list
+    """
+    if not qa_history:
+        return "（这是第一个问题）"
+
+    def _clip(s: str, n: int) -> str:
+        s = (s or "").strip()
+        return s if len(s) <= n else s[:n] + "…"
+
+    total = len(qa_history)
+    head_count = max(0, total - keep_last_pairs)
+
+    lines: list[str] = []
+    if head_count > 0:
+        topics = [_clip(qa.question, 60) for qa in qa_history[:head_count]]
+        topics = [t for t in topics if t]
+        topics = topics[-topic_max:]
+        topic_text = "；".join(topics) if topics else "（无）"
+        lines.append(f"【早期对话摘要】此前共 {head_count} 题，主题概览：{topic_text}")
+
+    tail = qa_history[head_count:]
+    start_idx = head_count + 1
+    for i, qa in enumerate(tail, start_idx):
+        q = _clip(qa.question, question_char_limit)
+        a = _clip(qa.answer or "", answer_char_limit) if qa.answer else ""
+        lines.append(f"问题{i}：{q}")
+        if a:
+            lines.append(f"回答{i}：{a}")
+
+    return "\n".join(lines).strip()
 
 
 def create_interview_session(
@@ -72,7 +120,9 @@ def update_session_answer(session_id: str, answer: str) -> bool:
     return True
 
 
-def generate_next_question(session_id: str, user_answer: str) -> tuple[str | None, bool, str | None]:
+def generate_next_question(
+    session_id: str, user_answer: str
+) -> tuple[str | None, bool, str | None, bool]:
     session = get_session(session_id)
     if not session:
         raise ValueError(f"会话不存在: {session_id}")
@@ -80,7 +130,7 @@ def generate_next_question(session_id: str, user_answer: str) -> tuple[str | Non
     update_session_answer(session_id, user_answer)
 
     if len(session.qa_history) >= MAX_QUESTIONS:
-        return (None, True, "本次面试问题已达上限，感谢您的参与。")
+        return (None, True, "本次面试问题已达上限，感谢您的参与。", False)
 
     agent = get_interview_agent()
     if agent is None:
@@ -90,51 +140,54 @@ def generate_next_question(session_id: str, user_answer: str) -> tuple[str | Non
     current_count = len(session.qa_history)
     remaining = MAX_QUESTIONS - current_count
 
-    history_context: list[str] = []
-    for i, qa in enumerate(session.qa_history, 1):
-        history_context.append(f"问题{i}：{qa.question}")
-        if qa.answer:
-            history_context.append(f"回答{i}：{qa.answer}")
-    history_text = "\n".join(history_context) if history_context else "（这是第一个问题）"
+    # 压缩历史对话，减少 token 与延迟
+    history_text = _compact_history_text(session.qa_history)
 
-    END_MARKER = "【面试结束】"
+    # 使用 Team + Workflow orchestration 生成下一题 question_plan + 感知结果
+    wf_result = plan_next_question_with_workflow(
+        jd=session.jd,
+        resume=session.resume,
+        history_text=history_text,
+        current_count=current_count,
+        remaining=remaining,
+        perception_signals=None,
+    )
+    question_plan = wf_result.get("question_plan") or {}
+    perception_struct = wf_result.get("perception") or {}
+    chosen_domain = wf_result.get("chosen_domain") or "unknown"
+    supervisor_reason = wf_result.get("supervisor_reason") or ""
 
-    prompt = f"""你是一位专业的互联网行业求职面试官，正在进行一场面试。本场面试**最多** {MAX_QUESTIONS} 题，当前已问 {current_count} 题，剩余约 {remaining} 题。
+    draft_question = question_plan.get("question_draft", "") or ""
+    is_follow_up = bool(question_plan.get("is_follow_up", False))
 
+    # 如果 Director 没能给出有效问题草稿，则简单退化为旧的“单 Agent”出题逻辑
+    if not draft_question:
+        prompt_fallback = f"""你是一位专业的互联网行业求职面试官，正在进行一场面试。本场面试**最多** {MAX_QUESTIONS} 题。
+请根据岗位描述、候选人简历和历史问答，为候选人生成下一道合适的问题（不要输出结束语）：
 【岗位描述】
 {session.jd}
-
 【候选人简历】
 {resume_text}
-
 【面试历史对话】
-{history_text}
+{history_text}"""
+        resp_fb = agent.run(prompt_fallback)
+        question_fb = (resp_fb.content or "").strip() if resp_fb.content else ""
+        session.add_qa(question_fb)
+        return (question_fb, False, None, False)
 
-【评估维度说明】后续评估将按以下维度打分，提问时应有意识地覆盖这些维度，以便评估结果能反映候选人在各维度的表现。
-- **技术五维度**：语言核心功底（如 C++/Java 等）、数据结构与算法、系统设计与架构、网络编程与并发、工程实践与工具链。
-- **非技术五维度**：自我认知、学习能力、项目复盘能力、团队协作能力、抗压能力。
+    # 主路径：由 Interviewer 将 question_plan 转成自然、流畅的问话
+    question = render_question_from_plan(
+        jd=session.jd,
+        resume=session.resume,
+        history_text=history_text,
+        perception=perception_struct,
+        chosen_domain=chosen_domain,
+        supervisor_reason=supervisor_reason,
+        question_plan=question_plan,
+    )
 
-请根据以上信息，在以下两种输出中二选一：
-
-**A. 继续提问**：若认为还需考察，请直接输出下一道问题（不要任何前缀或说明）。
-**B. 结束面试**：若认为技术与非技术各维度、项目经历等已询问得差不多了，可以提前结束。此时请只输出一行：{END_MARKER}本次面试到此结束，感谢您的参与。（结束语可微调，但必须以 {END_MARKER} 开头）
-
-要求（仅当继续提问时）：
-1. 问题应围绕岗位描述、候选人简历（技术栈、项目经历、项目中涉及的技术等）展开，可追问上一问，也可问其他问题。
-2. **注意对评估维度的覆盖**：在剩余题数内合理安排，兼顾技术五维度（语言核心、数据结构与算法、系统设计、网络与并发、工程实践与工具链）和非技术五维度（自我认知、学习能力、项目复盘能力、团队协作、抗压能力），避免某类维度遗漏或过度集中。
-3. 避免重复主题，尽量覆盖简历中的主要项目与能力点。
-
-请生成（下一道问题 或 以 {END_MARKER} 开头的结束语）："""
-
-    response = agent.run(prompt)
-    raw = (response.content or "").strip()
-
-    if raw.startswith(END_MARKER):
-        end_message = raw[len(END_MARKER) :].strip() or "本次面试到此结束，感谢您的参与。"
-        return (None, True, end_message)
-
-    session.add_qa(raw)
-    return (raw, False, None)
+    session.add_qa(question)
+    return (question, False, None, is_follow_up)
 
 
 def get_session_summary(session_id: str) -> dict[str, Any]:

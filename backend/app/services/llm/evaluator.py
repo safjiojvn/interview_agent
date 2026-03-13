@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import json
 import os
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Iterator
 
 from dotenv import load_dotenv
 
 from app.services.llm.interviewer import format_resume_for_prompt
 
 if TYPE_CHECKING:
-    from agno.agent import Agent  # pragma: no cover
+    from agno.agent import Agent, RunResponse  # pragma: no cover
 else:
     Agent = Any  # type: ignore[misc,assignment]
 
@@ -81,6 +81,103 @@ def _parse_json_from_response(content: str) -> dict[str, Any]:
 
 def _clip_score(v: float) -> float:
     return round(max(0.0, min(100.0, float(v))), 1)
+
+
+def analyze_answer_and_report(
+    user_answer: str,
+    *,
+    question_asked: str | None = None,
+    jd: str | None = None,
+    resume: str | dict[str, Any] | Any | None = None,
+) -> str:
+    """
+    使用评估 Agent 对单道回答生成简洁分析报告（供 /analyze-answer-report 使用）。
+    """
+    agent = get_evaluator_agent()
+    if agent is None:
+        raise RuntimeError(
+            "评估 Agent 未初始化，无法生成分析报告。请配置 DEEPSEEK_API_KEY 并确保 Agno 可正常加载。"
+        )
+
+    parts = ["【用户回答】", user_answer]
+    if question_asked:
+        parts.extend(["\n【面试官所问问题】", question_asked])
+    if jd:
+        parts.extend(["\n【岗位描述】", jd])
+    if resume:
+        resume_text = format_resume_for_prompt(resume)
+        parts.extend(["\n【候选人简历】", resume_text])
+    context = "\n".join(parts)
+
+    prompt = f"""你是一位互联网技术面试评估专家。请根据以下面试片段信息，写一份简洁的分析报告。
+
+{context}
+
+请按下面结构输出一份分析报告（使用中文）：
+1. 回答要点概括
+2. 与岗位/问题的匹配度评价
+3. 亮点与不足
+4. 改进建议
+
+只输出报告正文，不要其他开场白或结束语。"""
+
+    response = agent.run(prompt)
+    return (response.content or "").strip() if response.content else ""
+
+
+def analyze_answer_and_report_stream(
+    user_answer: str,
+    *,
+    question_asked: str | None = None,
+    jd: str | None = None,
+    resume: str | dict[str, Any] | Any | None = None,
+) -> Iterator[str]:
+    """
+    流式生成分析报告，按文本块依次 yield，适合用于 StreamingResponse。
+    """
+    agent = get_evaluator_agent()
+    if agent is None:
+        raise RuntimeError(
+            "评估 Agent 未初始化，无法生成分析报告。请配置 DEEPSEEK_API_KEY 并确保 Agno 可正常加载。"
+        )
+
+    parts = ["【用户回答】", user_answer]
+    if question_asked:
+        parts.extend(["\n【面试官所问问题】", question_asked])
+    if jd:
+        parts.extend(["\n【岗位描述】", jd])
+    if resume:
+        resume_text = format_resume_for_prompt(resume)
+        parts.extend(["\n【候选人简历】", resume_text])
+    context = "\n".join(parts)
+
+    prompt = f"""你是一位互联网技术面试评估专家。请根据以下面试片段信息，写一份简洁的分析报告。
+
+{context}
+
+请按下面结构输出一份分析报告（使用中文）：
+1. 回答要点概括
+2. 与岗位/问题的匹配度评价
+3. 亮点与不足
+4. 改进建议
+
+只输出报告正文，不要其他开场白或结束语。"""
+
+    # 依赖 agno 支持 stream=True；如果失败则退化为一次性输出
+    try:
+        for chunk in agent.run(prompt, stream=True):  # type: ignore[arg-type]
+            # RunResponse 可能为空或无 content
+            text = getattr(chunk, "content", None)
+            if text:
+                yield text
+    except Exception:
+        full = analyze_answer_and_report(
+            user_answer,
+            question_asked=question_asked,
+            jd=jd,
+            resume=resume,
+        )
+        yield full
 
 
 def generate_interview_evaluation_llm(

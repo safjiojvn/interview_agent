@@ -1,6 +1,10 @@
 """
-LLM interviewer service: initialize the interviewer agent and provide
-functions for greeting and answer reporting.
+LLM interviewer service：对话 Agent。
+
+职责：
+- 根据岗位描述与简历生成自然的开场问候（create-session 首题）
+- 根据 Director 给出的 question_plan，用自然、流畅的中文对候选人发问
+- 在需要时生成针对单题回答的分析报告
 """
 
 from __future__ import annotations
@@ -15,7 +19,7 @@ if TYPE_CHECKING:
 else:
     Agent = Any  # type: ignore[misc,assignment]
 
-
+#将不同格式的简历数据统一转换为适合输入到大语言模型(LLM)提示词的文本格式
 def format_resume_for_prompt(resume: str | dict[str, Any] | Any) -> str:
     if isinstance(resume, str):
         return resume
@@ -85,9 +89,9 @@ def _init_agent() -> Agent | None:
         return None
 
     instructions = (
-        "你是一个专业的互联网技术面试官。开场时请根据岗位描述与候选人简历，"
-        "生成一句简短的开场表述，例如：你好，欢迎参加本次面试，请先做个自我介绍。"
-        "只输出这一句开场表述，不要其他说明。"
+        "你是一名互联网行业模拟面试的对话 Agent，负责用自然、专业的中文与候选人交流。"
+        "你会收到不同的任务说明，例如：生成开场问候、根据给定的问题草稿用更自然的方式向候选人提问等。"
+        "始终：1）用中文回答；2）严格遵守任务描述中的格式与输出要求；3）不要添加多余的解释说明。"
     )
     try:
         model = DeepSeek(id="deepseek-chat", api_key=api_key)
@@ -126,39 +130,60 @@ def analyze_position_and_greet(jd: str, resume: str | dict[str, Any] | Any) -> s
     return (response.content or "").strip() if response.content else ""
 
 
-def analyze_answer_and_report(
-    user_answer: str,
+def render_question_from_plan(
     *,
-    question_asked: str | None = None,
-    jd: str | None = None,
-    resume: str | dict[str, Any] | Any | None = None,
+    jd: str,
+    resume: str | dict[str, Any] | Any,
+    history_text: str,
+    perception: dict[str, Any] | None,
+    chosen_domain: str,
+    supervisor_reason: str,
+    question_plan: dict[str, Any],
 ) -> str:
+    """
+    根据 Director Supervisor 选定的 question_plan，生成对候选人自然、流畅的提问语句。
+
+    question_plan 预期来自技术/非技术 Director，至少包含：
+    - question_draft: 问题草稿（必须是可对候选人发问的句子）
+    - reason: 出题理由（仅用于复盘与评估，不应在问题中复述）
+    """
     agent = get_interview_agent()
     if agent is None:
         raise RuntimeError(
-            "Agent 未初始化，无法生成分析报告。请配置 DEEPSEEK_API_KEY 并确保 Agno 可正常加载。"
+            "Interviewer Agent 未初始化，无法生成面试问题。请配置 DEEPSEEK_API_KEY 并确保 Agno 可正常加载。"
         )
 
-    parts = ["【用户回答】", user_answer]
-    if question_asked:
-        parts.extend(["\n【面试官所问问题】", question_asked])
-    if jd:
-        parts.extend(["\n【岗位描述】", jd])
-    if resume:
-        resume_text = format_resume_for_prompt(resume)
-        parts.extend(["\n【候选人简历】", resume_text])
-    context = "\n".join(parts)
-    prompt = f"""你是一位互联网技术面试官兼评估专家。请根据以下面试片段信息，写一份简洁的分析报告。
+    resume_text = format_resume_for_prompt(resume)
+    perception_struct = perception or {}
+    draft_question = question_plan.get("question_draft", "") or ""
+    question_reason = question_plan.get("reason", "") or ""
 
-{context}
+    prompt = f"""你是一位互联网行业面试官，负责用自然、专业的中文与候选人对话。
 
-请按下面结构输出一份分析报告（使用中文）：
-1. 回答要点概括
-2. 与岗位/问题的匹配度评价
-3. 亮点与不足
-4. 改进建议
+【本轮面试背景】
+- 岗位描述：
+{jd}
+- 候选人简历（概览）：
+{resume_text}
+- 已有面试问答历史：
+{history_text}
+- 感知 Agent 的非语言信号总结（仅供你把握语气，不必在问题中提及）：
+{perception_struct}
 
-只输出报告正文，不要其他开场白或结束语。"""
+【Director Supervisor 选择】
+- 本轮由领域：{chosen_domain} 面试官主导提问
+- 选择理由：{supervisor_reason}
+
+【本轮提问计划（question_plan）】
+- 问题草稿：{draft_question}
+- 出题理由（供评估与复盘使用，不要在问题中复述）：{question_reason}
+
+请你基于上述信息，对候选人说出这一题。要求：
+1. 问题应围绕“问题草稿”表达的含义，可以在措辞上做轻微调整，使其更自然流畅；
+2. 不要改变考察意图，不要引入新的完全无关主题；
+3. 语气友好、专业，像真实面试官一样自然发问；
+4. 只输出你要对候选人说的那一句/一小段话，不要任何解释说明。"""
+
     response = agent.run(prompt)
-    return (response.content or "").strip() if response.content else ""
+    return (response.content or "").strip() if response.content else draft_question
 

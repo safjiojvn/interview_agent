@@ -35,6 +35,7 @@ class NextQuestionResponse(BaseModel):
 
     question: str = Field(..., description="下一个问题或结束语（当 interview_ended 为 True 时为结束语）")
     question_number: int = Field(..., description="问题序号（第几题）")
+    is_follow_up: bool = Field(default=False, description="是否为追问题（相对上一题的深挖/追问）")
     interview_ended: bool = Field(default=False, description="本场面试是否已结束（如已达问题上限）")
     end_message: str | None = Field(
         default=None, description="面试结束时的提示语，仅当 interview_ended 为 True 时有值"

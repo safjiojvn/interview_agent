@@ -3,13 +3,8 @@
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from app.schemas.interview import (
-    AnalyzeAnswerReportRequest,
-    AnalyzeAnswerReportResponse,
     CreateSessionRequest,
     CreateSessionResponse,
-    EmotionResultStub,
-    FollowUpRequest,
-    FollowUpResponse,
     InterviewEvaluationResponse,
     NextQuestionRequest,
     NextQuestionResponse,
@@ -24,7 +19,7 @@ from app.services.interview.session import (
     get_session,
     get_session_summary,
 )
-from app.services.llm.interviewer import analyze_answer_and_report, analyze_position_and_greet
+from app.services.llm.interviewer import analyze_position_and_greet
 from app.services.resume.parser import parse_resume_file
 
 router = APIRouter()
@@ -65,7 +60,7 @@ def post_create_session(body: CreateSessionRequest) -> CreateSessionResponse:
 )
 def post_next_question(body: NextQuestionRequest) -> NextQuestionResponse:
     try:
-        next_question, interview_ended, end_message = generate_next_question(
+        next_question, interview_ended, end_message, is_follow_up = generate_next_question(
             session_id=body.session_id,
             user_answer=body.user_answer,
         )
@@ -77,12 +72,14 @@ def post_next_question(body: NextQuestionRequest) -> NextQuestionResponse:
             return NextQuestionResponse(
                 question=end_message,
                 question_number=question_number,
+                is_follow_up=False,
                 interview_ended=True,
                 end_message=end_message,
             )
         return NextQuestionResponse(
             question=next_question or "",
             question_number=question_number,
+            is_follow_up=is_follow_up,
             interview_ended=False,
             end_message=None,
         )
@@ -180,52 +177,4 @@ async def post_parse_resume(file: UploadFile = File(...)) -> ParseResumeResponse
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"简历解析失败: {str(e)}") from e
 
-
-@router.post(
-    "/analyze-answer-report",
-    response_model=AnalyzeAnswerReportResponse,
-    summary="分析用户回答，给出分析报告",
-    description="根据用户回答内容及上下文（原问题、JD、简历），由 Agent 生成结构化分析报告。",
-)
-def post_analyze_answer_report(body: AnalyzeAnswerReportRequest) -> AnalyzeAnswerReportResponse:
-    try:
-        resume_input = body.resume
-        if resume_input is not None:
-            if hasattr(resume_input, "model_dump"):
-                resume_input = resume_input.model_dump()
-            elif hasattr(resume_input, "dict"):
-                resume_input = resume_input.dict()
-
-        report = analyze_answer_and_report(
-            user_answer=body.user_answer,
-            question_asked=body.question_asked,
-            jd=body.jd,
-            resume=resume_input,
-        )
-        return AnalyzeAnswerReportResponse(report=report)
-    except RuntimeError as e:
-        raise HTTPException(status_code=503, detail=str(e)) from e
-
-
-@router.post(
-    "/emotion-stub",
-    response_model=EmotionResultStub,
-    summary="[预留] 情感识别结果占位",
-    description="C 角色实现语音/情感识别后替换此接口。当前返回占位结果。",
-)
-def post_emotion_stub() -> EmotionResultStub:
-    return EmotionResultStub(emotion_label="neutral", confidence=0.0)
-
-
-@router.post(
-    "/follow-up",
-    response_model=FollowUpResponse,
-    summary="[预留] 追问与压力面",
-    description="D 角色实现追问与压力面逻辑后，在此接入 RAG 与流程。当前返回占位响应。",
-)
-def post_follow_up(body: FollowUpRequest) -> FollowUpResponse:
-    return FollowUpResponse(
-        next_question="[追问接口待 D 实现] 请简要说明你在该项目中的具体贡献。",
-        is_pressure_mode=False,
-    )
 

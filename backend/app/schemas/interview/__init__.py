@@ -1,6 +1,5 @@
 """Interview domain Pydantic schemas."""
 
-from app.schemas.interview.analysis import AnalyzeAnswerReportRequest, AnalyzeAnswerReportResponse
 from app.schemas.interview.evaluation import (
     AbilityAnalysis,
     FinalSummary,
@@ -22,7 +21,6 @@ from app.schemas.interview.session import (
     NextQuestionResponse,
     SessionSummaryResponse,
 )
-from app.schemas.interview.stubs import EmotionResultStub, FollowUpRequest, FollowUpResponse
 from app.schemas.interview.upload import ParseResumeResponse
 
 __all__ = [
@@ -32,12 +30,6 @@ __all__ = [
     "ExperienceItem",
     "StructuredResume",
     # analysis
-    "AnalyzeAnswerReportRequest",
-    "AnalyzeAnswerReportResponse",
-    # stubs
-    "EmotionResultStub",
-    "FollowUpRequest",
-    "FollowUpResponse",
     # upload
     "ParseResumeResponse",
     # session

@@ -84,9 +84,7 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 | POST | `/api/interview/next-question` | **新增**：获取下一个问题（基于用户回答） |
 | GET | `/api/interview/session/{session_id}` | **新增**：获取会话摘要和问答历史 |
 | GET | `/api/interview/session/{session_id}/evaluation` | **新增**：查看面试评估结果（综合得分、双雷达图、能力分析、面试复盘、总点评与提升建议） |
-| POST | `/api/interview/analyze-answer-report` | **B⑤**：根据用户回答生成分析报告 |
-| POST | `/api/interview/emotion-stub` | **C 预留**：情感识别占位 |
-| POST | `/api/interview/follow-up` | **D 预留**：追问/压力面占位 |
+| POST | `/api/interview/parse-resume` | **B⑤**：上传简历并解析为结构化 JSON |
 
 开场表述（如「你好，欢迎参加本次面试，请先做个自我介绍」）已并入「创建面试会话」：调用 `POST /api/interview/create-session` 时会同时生成开场表述并返回 `first_question`。单场面试**最多** 20 题；面试官 AI 可在认为技术、非技术、项目等考察得差不多时提前结束，也可在达到 20 题时结束。结束时 `POST /api/interview/next-question` 的响应中 `interview_ended` 为 `true`，并返回 `end_message`，前端可据此结束面试流程。
 
@@ -103,27 +101,6 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 前端可据此绘制双雷达图、展示能力分析、复盘列表与总建议。
 
-### 分析用户回答，给出分析报告（B⑤）
-
-请求体（`user_answer` 必填，其余可选，便于结合上下文）：
-
-```json
-{
-  "user_answer": "我在项目中负责订单服务的重构，用消息队列做了削峰填谷。",
-  "question_asked": "请介绍一个你负责过的有技术难点的项目。",
-  "jd": "后端开发工程师，熟悉分布式与消息中间件。",
-  "resume": "张三，有微服务与 Kafka 经验。"
-}
-```
-
-响应：
-
-```json
-{
-  "report": "1. 回答要点概括：...\n2. 与岗位/问题的匹配度评价：...\n3. 亮点与不足：...\n4. 改进建议：..."
-}
-```
- 
 ## 项目结构
 
 ```
