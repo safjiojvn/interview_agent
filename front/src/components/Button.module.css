@@ -1,0 +1,40 @@
+.primary,
+.secondary {
+  padding: 12px 24px;
+  font-size: 16px;
+  font-weight: 500;
+  border-radius: 12px;
+  border: none;
+  cursor: pointer;
+  transition: opacity 0.2s;
+}
+
+.primary:disabled,
+.secondary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.primary {
+  background: var(--accent);
+  color: #fff;
+}
+
+.primary:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.secondary {
+  background: var(--bg);
+  color: var(--accent);
+  border: 1px solid var(--accent-border);
+}
+
+.secondary:hover:not(:disabled) {
+  background: var(--accent-bg);
+}
+
+.fullWidth {
+  width: 100%;
+  display: block;
+}

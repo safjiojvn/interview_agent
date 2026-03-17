@@ -1,0 +1,70 @@
+.page {
+  padding: 0 16px 100px;
+  max-width: 480px;
+  margin: 0 auto;
+}
+
+.form {
+  padding-top: 8px;
+}
+
+.field {
+  margin-bottom: 16px;
+}
+
+.label {
+  display: block;
+  font-size: 14px;
+  color: var(--text);
+  margin-bottom: 6px;
+}
+
+.select {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.uploadBtn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 120px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-size: 14px;
+  cursor: pointer;
+  gap: 8px;
+}
+
+.uploadIcon {
+  font-size: 32px;
+  font-weight: 300;
+}
+
+.hidden {
+  position: absolute;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.error {
+  color: #c00;
+  font-size: 13px;
+  margin: 0 0 12px;
+}
+
+.loading {
+  color: var(--text);
+  font-size: 13px;
+  margin: 0 0 12px;
+}

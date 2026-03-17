@@ -1,0 +1,87 @@
+.page {
+  padding: 0 16px 100px;
+  max-width: 480px;
+  margin: 0 auto;
+}
+
+.loading,
+.error {
+  padding: 40px 20px;
+  text-align: center;
+  color: var(--text);
+}
+
+.error {
+  color: #c00;
+}
+
+.hero {
+  background: linear-gradient(135deg, var(--accent), #6366f1);
+  margin: 0 -16px 20px;
+  padding: 24px 16px;
+  text-align: center;
+  color: #fff;
+}
+
+.heroLabel {
+  font-size: 14px;
+  opacity: 0.9;
+  margin-bottom: 4px;
+}
+
+.heroScore {
+  font-size: 48px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.heroSub {
+  font-size: 13px;
+  opacity: 0.9;
+}
+
+.section {
+  margin-bottom: 24px;
+}
+
+.sectionTitle {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-h);
+  margin: 0 0 12px;
+}
+
+.radarPlaceholder {
+  padding: 24px;
+  background: var(--code-bg);
+  border-radius: 12px;
+  font-size: 13px;
+  color: var(--text);
+  text-align: center;
+}
+
+.highlight {
+  padding: 12px 14px;
+  background: rgba(34, 197, 94, 0.1);
+  border-radius: 10px;
+  font-size: 14px;
+  color: var(--text-h);
+  margin-bottom: 8px;
+}
+
+.improve {
+  font-size: 14px;
+  color: var(--text);
+  line-height: 1.6;
+  margin: 0;
+}
+
+.empty {
+  font-size: 14px;
+  color: var(--text);
+  margin: 0;
+}
+
+.cta {
+  margin-top: 24px;
+}

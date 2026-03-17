@@ -1,0 +1,16 @@
+# Web 框架
+fastapi>=0.109.0
+uvicorn[standard]>=0.27.0
+
+# 环境与配置
+python-dotenv>=1.0.0
+
+# Agno Agent + DeepSeek（DeepSeek 使用 OpenAI 兼容接口，需安装 openai）
+agno>=2.0.0
+openai>=1.0.0
+
+# 简历解析
+pdfplumber>=0.10.0  # PDF 文本提取
+
+# 测试工具（可选，用于 test_api.py）
+requests>=2.31.0

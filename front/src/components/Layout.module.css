@@ -1,0 +1,17 @@
+.root {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.main {
+  flex: 1;
+  padding-bottom: 60px;
+}
+
+.spacer {
+  height: 60px;
+  flex-shrink: 0;
+}
