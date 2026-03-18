@@ -5,6 +5,15 @@ uvicorn[standard]>=0.27.0
 # 环境与配置
 python-dotenv>=1.0.0
 
+# 数据库（SQLAlchemy Async）
+sqlalchemy>=2.0.0
+asyncmy>=0.2.9
+
+# 登录鉴权（密码哈希 + JWT）
+passlib[argon2]>=1.7.4
+argon2-cffi>=23.1.0
+python-jose[cryptography]>=3.3.0
+
 # Agno Agent + DeepSeek
 agno>=2.0.0
 

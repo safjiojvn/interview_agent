@@ -187,7 +187,7 @@ def generate_interview_evaluation_llm(
     qa_items: list[dict[str, Any]],
 ) -> dict[str, Any]:
     answered_items = [item for item in qa_items if item.get("answer")]
-    if not answered:
+    if not answered_items:
         raise ValueError("没有已回答的问题，无法生成评估。")
 
     agent = get_evaluator_agent()

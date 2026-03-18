@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from dotenv import load_dotenv
 
 from app.api import api_router#从应用路由模块导入所有API路由
+from app.db.session import init_db
 from app.services.llm.interviewer import get_interview_agent
 
 load_dotenv()
@@ -15,6 +16,7 @@ load_dotenv()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """应用生命周期：启动时预热 Agent（可选）。"""
+    await init_db()
     _ = get_interview_agent()
     yield
     # 关闭时可做清理

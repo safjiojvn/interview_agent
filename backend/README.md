@@ -4,6 +4,122 @@
 
 > **快速开始**：查看 [QUICKSTART.md](./QUICKSTART.md) 获取 5 步快速运行指南  
 > **详细安装**：查看 [INSTALL.md](./INSTALL.md) 获取完整安装说明和问题排查
+
+## 如何运行后端（从零到可用）
+
+下面以 **Windows / PowerShell** 为主说明（Linux/Mac 也基本一致）。
+
+### 0. 前置条件
+
+- Python **3.10+**
+- MySQL **8.x**（或兼容版本）
+- DeepSeek API Key（用于 LLM 能力；没有 Key 也可以先跑通 `/health`、鉴权与部分不依赖 LLM 的接口）
+
+### 1. 进入后端目录
+
+本仓库后端位于 `backend/`，后续命令默认在该目录执行：
+
+```bash
+cd backend
+```
+
+### 2. 创建并激活虚拟环境（推荐）
+
+```bash
+python -m venv venv
+venv\Scripts\activate
+```
+
+### 3. 安装依赖
+
+```bash
+pip install -r requirements.txt
+```
+
+### 4. 配置环境变量（`.env`）
+
+项目会在启动时加载 `.env`（见 `app/main.py` 与 `app/core/config.py`）。请在 **`backend/` 目录** 创建 `.env`，最常用的是：
+
+```env
+# LLM（可选，但建议配置）
+DEEPSEEK_API_KEY=your_api_key_here
+
+# 数据库（强烈建议显式配置，避免使用默认 root/root）
+DATABASE_URL=mysql+asyncmy://<user>:<pass>@127.0.0.1:3306/interview_agent?charset=utf8mb4
+#因为我们使用SQLPub中共享的数据库，DATABASE_URL的配置按照下面写（不要修改）：
+DATABASE_URL=mysql+asyncmy://zjl_sql:SFm2QNwQPbMo9P0v@mysql6.sqlpub.com:3311/interview_agent_sql
+# JWT（建议在非本地环境务必修改）
+JWT_SECRET_KEY=please-change-me
+```
+
+说明：
+- **`DATABASE_URL`**：使用 SQLAlchemy Async + asyncmy，格式为 `mysql+asyncmy://...`
+- **`JWT_SECRET_KEY`**：用于签发/校验登录 token；本地可先随意，但部署务必改成强随机值
+
+### 5. 准备数据库（MySQL）
+
+后端启动时会自动创建表（见 `app/db/session.py:init_db()` 中的 `Base.metadata.create_all`），但你需要先创建数据库本身：
+
+```sql
+CREATE DATABASE IF NOT EXISTS interview_agent
+  DEFAULT CHARACTER SET utf8mb4
+  DEFAULT COLLATE utf8mb4_0900_ai_ci;
+```
+
+然后确认 `.env` 的 `DATABASE_URL` 指向该库，且账号有建表权限。
+
+### 6. 启动服务
+
+方式一（推荐，项目自带启动脚本）：
+
+```bash
+python run.py
+```
+
+方式二（直接用 uvicorn）：
+
+```bash
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+启动后访问：
+- 服务地址：`http://127.0.0.1:8000`
+- Swagger 文档：`http://127.0.0.1:8000/docs`
+- 健康检查：`GET /health`
+
+### 7. 在 `/docs` 里测试注册/登录（JWT）
+
+后端鉴权接口统一在 `/api/auth/*`：
+
+- **注册**：`POST /api/auth/register`
+- **登录（JSON 兼容接口）**：`POST /api/auth/login`
+- **Swagger 授权（OAuth2 标准换 token）**：`POST /api/auth/token`
+- **查看当前用户**：`GET /api/auth/me`
+
+推荐在 Swagger 按以下顺序测试：
+
+1) **注册**（`POST /api/auth/register`）
+
+请求体示例：
+
+```json
+{
+  "phone": "13800138000",
+  "username": "test",
+  "password": "abc12345"
+}
+```
+
+2) 点右上角 **Authorize**（走 `POST /api/auth/token`）
+- **Username**：填写手机号（例如 `13800138000`）
+- **Password**：填写密码（例如 `abc12345`）
+
+3) 调用 `GET /api/auth/me`
+- 如果授权成功，会返回 `{id, phone, username}`
+- 如果 token 失效/过期/未携带，会返回 401
+
+> 备注：`POST /api/auth/login` 仍然可以在 `/docs` 里直接执行（JSON `phone/password`），适合前端按 JSON 登录的场景；但 Swagger 的 Authorize 按钮使用的是 OAuth2 标准流程，因此后端额外提供了 `POST /api/auth/token` 来匹配 Swagger 行为。
+
 ## 快速开始
 
 ### 前置要求
@@ -16,7 +132,8 @@
 1. **克隆项目**
    ```bash
    git clone <项目地址>
-   cd interview-agent-proto
+   cd <项目目录>
+   cd backend
    ```
 
 2. **创建虚拟环境（推荐）**
@@ -37,10 +154,14 @@
 
 4. **配置环境变量**
    
-   在项目根目录创建 `.env` 文件：
-   ```
+   在 `backend/` 目录创建 `.env` 文件，至少配置 DeepSeek Key；建议同时配置数据库与 JWT（完整示例见上文「如何运行后端（从零到可用）」）：
+
+   ```env
    DEEPSEEK_API_KEY=your_api_key_here
+   DATABASE_URL=mysql+asyncmy://<user>:<pass>@127.0.0.1:3306/interview_agent?charset=utf8mb4
+   JWT_SECRET_KEY=please-change-me
    ```
+
    将 `your_api_key_here` 替换为你的实际 API Key。
 
 5. **启动服务**
@@ -72,6 +193,23 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 服务默认在 `http://127.0.0.1:8000`（也可用 `http://localhost:8000`）。  
 **交互式文档**：`http://127.0.0.1:8000/docs` —— 需先执行 `python run.py` 启动服务后再访问；未启动时可在浏览器打开 `docs/offline-api.html` 查看离线 API 说明。
+
+## 常见问题（快速排查）
+
+- **数据库连不上 / 报 `Access denied`**
+  - 检查 `.env` 的 `DATABASE_URL` 用户名/密码/主机/端口/库名是否正确
+  - 确认 MySQL 服务已启动、端口可访问、账号对 `interview_agent` 有权限（至少建表/读写）
+
+- **启动时报 `Unknown database 'interview_agent'`**
+  - 先在 MySQL 中创建数据库（见上文「准备数据库（MySQL）」）
+
+- **接口返回 401（未授权）**
+  - 先在 `/docs` 点右上角 **Authorize**，用手机号/密码获取 token
+  - 或直接调用 `POST /api/auth/login` 获取 `access_token`，并在请求头带上 `Authorization: Bearer <token>`
+
+- **`/docs` 能打开但某些接口 500**
+  - 先调用 `GET /health` 确认服务启动无异常
+  - LLM 相关接口若报错，检查 `DEEPSEEK_API_KEY` 是否已配置
 
 ## API 概览
 
