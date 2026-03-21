@@ -9,12 +9,10 @@ Director Agent1（技术面试官/技术策略）：
 
 from __future__ import annotations
 
-import os
 from typing import TYPE_CHECKING, Any
 
-from dotenv import load_dotenv
-
 from app.services.llm.interviewer import format_resume_for_prompt
+from app.services.llm.model_provider import try_create_deepseek_model
 import json
 
 if TYPE_CHECKING:
@@ -31,15 +29,13 @@ def _init_director_tech_agent() -> Agent | None:
     if _director_tech_agent is not None:
         return _director_tech_agent
 
-    load_dotenv()
-    api_key = os.getenv("DEEPSEEK_API_KEY")
-    if not api_key:
-        return None
-
     try:
         from agno.agent import Agent  # type: ignore
-        from agno.models.deepseek import DeepSeek  # type: ignore
     except Exception:
+        return None
+
+    model = try_create_deepseek_model()
+    if model is None:
         return None
 
     instructions = (
@@ -55,7 +51,6 @@ def _init_director_tech_agent() -> Agent | None:
         "你必须严格遵守我们约定的 JSON 结构，只输出 JSON，不输出任何解释或前后缀。"
     )
     try:
-        model = DeepSeek(id="deepseek-chat", api_key=api_key)
         _director_tech_agent = Agent(
             name="DirectorAgent1_Technical",
             model=model,

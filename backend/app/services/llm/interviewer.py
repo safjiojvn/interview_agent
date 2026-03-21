@@ -9,10 +9,9 @@ LLM interviewer service：对话 Agent。
 
 from __future__ import annotations
 
-import os
 from typing import TYPE_CHECKING, Any
 
-from dotenv import load_dotenv
+from app.services.llm.model_provider import LLM_NOT_CONFIGURED_HINT, try_create_deepseek_model
 
 if TYPE_CHECKING:
     from agno.agent import Agent  # pragma: no cover
@@ -77,15 +76,13 @@ def _init_agent() -> Agent | None:
     if _interview_agent is not None:
         return _interview_agent
 
-    load_dotenv()
-    api_key = os.getenv("DEEPSEEK_API_KEY")
-    if not api_key:
-        return None
-
     try:
         from agno.agent import Agent  # type: ignore
-        from agno.models.deepseek import DeepSeek  # type: ignore
     except Exception:
+        return None
+
+    model = try_create_deepseek_model()
+    if model is None:
         return None
 
     instructions = (
@@ -94,7 +91,6 @@ def _init_agent() -> Agent | None:
         "始终：1）用中文回答；2）严格遵守任务描述中的格式与输出要求；3）不要添加多余的解释说明。"
     )
     try:
-        model = DeepSeek(id="deepseek-chat", api_key=api_key)
         _interview_agent = Agent(
             name="Interviewer",
             model=model,
@@ -113,9 +109,7 @@ def get_interview_agent() -> Agent | None:
 def analyze_position_and_greet(jd: str, resume: str | dict[str, Any] | Any) -> str:
     agent = get_interview_agent()
     if agent is None:
-        raise RuntimeError(
-            "Agent 未初始化，无法生成开场表述。请配置 DEEPSEEK_API_KEY 并确保 Agno 可正常加载。"
-        )
+        raise RuntimeError(f"Agent 未初始化，无法生成开场表述。{LLM_NOT_CONFIGURED_HINT}")
 
     resume_text = format_resume_for_prompt(resume)
     prompt = f"""请扮演技术面试官。

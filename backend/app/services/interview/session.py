@@ -13,8 +13,9 @@ from app.services.llm.interviewer import (
     render_question_from_draft,
 )
 from app.services.interview.workflow import plan_next_question_with_workflow
-from app.services.llm.director_technical import suggest_technical_direction
 from app.services.llm.director_behavioral import suggest_behavioral_direction
+from app.services.llm.director_technical import suggest_technical_direction
+from app.services.llm.model_provider import LLM_NOT_CONFIGURED_HINT
 
 
 @dataclass
@@ -159,7 +160,7 @@ def generate_next_question(
 
     agent = get_interview_agent()
     if agent is None:
-        raise RuntimeError("Agent 未初始化，无法生成问题。请配置 DEEPSEEK_API_KEY 并确保 Agno 可正常加载。")
+        raise RuntimeError(f"Agent 未初始化，无法生成问题。{LLM_NOT_CONFIGURED_HINT}")
 
     resume_text = format_resume_for_prompt(session.resume)
     current_count = len(session.qa_history)

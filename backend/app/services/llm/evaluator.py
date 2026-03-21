@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import json
-import os
 from typing import TYPE_CHECKING, Any, Iterator
 
-from dotenv import load_dotenv
-
 from app.services.llm.interviewer import format_resume_for_prompt
+from app.services.llm.model_provider import LLM_NOT_CONFIGURED_HINT, try_create_deepseek_model
 
 if TYPE_CHECKING:
     from agno.agent import Agent, RunResponse  # pragma: no cover
@@ -40,19 +38,16 @@ def _init_evaluator_agent() -> Agent | None:
     if _evaluator_agent is not None:
         return _evaluator_agent
 
-    load_dotenv()
-    api_key = os.getenv("DEEPSEEK_API_KEY")
-    if not api_key:
-        return None
-
     try:
         from agno.agent import Agent  # type: ignore
-        from agno.models.deepseek import DeepSeek  # type: ignore
     except Exception:
         return None
 
+    model = try_create_deepseek_model()
+    if model is None:
+        return None
+
     try:
-        model = DeepSeek(id="deepseek-chat", api_key=api_key)
         _evaluator_agent = Agent(
             name="Evaluator",
             model=model,
@@ -95,9 +90,7 @@ def analyze_answer_and_report(
     """
     agent = get_evaluator_agent()
     if agent is None:
-        raise RuntimeError(
-            "评估 Agent 未初始化，无法生成分析报告。请配置 DEEPSEEK_API_KEY 并确保 Agno 可正常加载。"
-        )
+        raise RuntimeError(f"评估 Agent 未初始化，无法生成分析报告。{LLM_NOT_CONFIGURED_HINT}")
 
     parts = ["【用户回答】", user_answer]
     if question_asked:
@@ -137,9 +130,7 @@ def analyze_answer_and_report_stream(
     """
     agent = get_evaluator_agent()
     if agent is None:
-        raise RuntimeError(
-            "评估 Agent 未初始化，无法生成分析报告。请配置 DEEPSEEK_API_KEY 并确保 Agno 可正常加载。"
-        )
+        raise RuntimeError(f"评估 Agent 未初始化，无法生成分析报告。{LLM_NOT_CONFIGURED_HINT}")
 
     parts = ["【用户回答】", user_answer]
     if question_asked:
@@ -192,7 +183,7 @@ def generate_interview_evaluation_llm(
 
     agent = get_evaluator_agent()
     if agent is None:
-        raise RuntimeError("评估 Agent 未初始化。请配置 DEEPSEEK_API_KEY 并确保 Agno 可正常加载。")
+        raise RuntimeError(f"评估 Agent 未初始化。{LLM_NOT_CONFIGURED_HINT}")
 
     resume_text = format_resume_for_prompt(resume)
 

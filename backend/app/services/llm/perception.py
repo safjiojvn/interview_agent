@@ -9,10 +9,9 @@ Perception Agent：负责对「非语言信号」进行结构化解读。
 from __future__ import annotations
 
 import json
-import os
 from typing import TYPE_CHECKING, Any
 
-from dotenv import load_dotenv
+from app.services.llm.model_provider import try_create_deepseek_model
 
 if TYPE_CHECKING:
     from agno.agent import Agent  # pragma: no cover
@@ -29,15 +28,13 @@ def _init_perception_agent() -> Agent | None:
     if _perception_agent is not None:
         return _perception_agent
 
-    load_dotenv()
-    api_key = os.getenv("DEEPSEEK_API_KEY")
-    if not api_key:
-        return None
-
     try:
         from agno.agent import Agent  # type: ignore
-        from agno.models.deepseek import DeepSeek  # type: ignore
     except Exception:
+        return None
+
+    model = try_create_deepseek_model()
+    if model is None:
         return None
 
     instructions = (
@@ -49,7 +46,6 @@ def _init_perception_agent() -> Agent | None:
     )
 
     try:
-        model = DeepSeek(id="deepseek-chat", api_key=api_key)
         _perception_agent = Agent(
             name="PerceptionAgent",
             model=model,

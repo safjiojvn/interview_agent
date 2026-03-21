@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import io
 import json
-import os
 from typing import TYPE_CHECKING, Any
 
-from dotenv import load_dotenv
+from app.services.llm.model_provider import try_create_deepseek_model
 
 try:
     import pdfplumber
@@ -31,19 +30,16 @@ def _init_resume_agent() -> Agent | None:
     if _resume_agent is not None:
         return _resume_agent
 
-    load_dotenv()
-    api_key = os.getenv("DEEPSEEK_API_KEY")
-    if not api_key:
-        return None
-
     try:
         from agno.agent import Agent  # type: ignore
-        from agno.models.deepseek import DeepSeek  # type: ignore
     except Exception:
         return None
 
+    model = try_create_deepseek_model()
+    if model is None:
+        return None
+
     try:
-        model = DeepSeek(id="deepseek-chat", api_key=api_key)
         _resume_agent = Agent(
             name="ResumeParser",
             model=model,
