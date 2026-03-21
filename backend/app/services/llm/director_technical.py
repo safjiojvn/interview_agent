@@ -16,6 +16,8 @@ from dotenv import load_dotenv
 
 from app.services.llm.interviewer import format_resume_for_prompt
 import json
+import requests
+import os
 
 if TYPE_CHECKING:
     from agno.agent import Agent  # pragma: no cover
@@ -78,7 +80,31 @@ def router_rag_tech_context(*, jd: str, resume_text: str, history_text: str) -> 
     预留输出：一小段“可用于增强专业性”的提示片段（算法/网络/OS/官方文档/工程实践等）。
     当前不做真实检索，返回空或固定模板即可。
     """
-    # TODO: 接入真正的向量检索/知识库后在此返回检索到的要点
+    # Respect USE_RAG toggle (allow disabling RAG in dev/CI)
+    use_rag = os.getenv("USE_RAG", "true").lower()
+    if use_rag not in {"1", "true", "yes"}:
+        return ""
+
+    # 优先尝试调用本地 RAG 服务（如果已部署）来获取增强上下文
+    try:
+        rag_url = os.getenv("RAG_SERVICE_URL", "http://127.0.0.1:8000/rag")
+        # 组装查询：简短描述 JD + 简历 + 历史，作为检索 query
+        query = f"JD: {jd}\n\nResume: {resume_text}\n\nHistory:\n{history_text}"
+        resp = requests.post(rag_url, json={"query": query, "top_k": 5}, timeout=3.0)
+        if resp.status_code == 200:
+            body = resp.json()
+            # 期望 body 包含 retrieved 列表，每项包含 text/source
+            retrieved = body.get("retrieved") or []
+            pieces = []
+            for r in retrieved:
+                t = r.get("text") or ""
+                src = r.get("source") or r.get("id") or ""
+                if t:
+                    pieces.append(f"Source: {src}\n{t}")
+            return "\n\n".join(pieces) if pieces else ""
+    except Exception:
+        # 忽略错误并回退到空字符串（Director 会处理空的 rag_hint）
+        pass
     return ""
 
 
