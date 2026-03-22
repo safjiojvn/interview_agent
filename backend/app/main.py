@@ -1,32 +1,30 @@
 """
-FastAPI 应用入口：模拟面试 AI Agent 后端服务。
+FastAPI 应用入口：双面试官（技术 + 非技术）模拟面试后端。
 """
-from contextlib import asynccontextmanager# 异步上下文管理器，用于管理应用生命周期
 
-from fastapi import FastAPI
+from contextlib import asynccontextmanager
+
 from dotenv import load_dotenv
+from fastapi import FastAPI
 
-from app.api import api_router#从应用路由模块导入所有API路由
-from app.db.session import init_db
-from app.services.llm.interviewer import get_interview_agent
+from app.api import api_router
+from app.services.behavioral_agent import get_behavioral_agent
+from app.services.technical_agent import get_technical_agent
 
 load_dotenv()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """应用生命周期：启动时预热 Agent（可选）。"""
-    await init_db()
-    _ = get_interview_agent()
+    _ = get_technical_agent()
+    _ = get_behavioral_agent()
     yield
-    # 关闭时可做清理
-    pass
 
 
 app = FastAPI(
     title="模拟面试 AI Agent API",
-    description="针对应届毕业生互联网行业的模拟面试 Agent 后端，分析岗位与简历、开场提问；预留 （语音/情感）、（追问/压力面）接口。",
-    version="0.1.0",
+    description="技术面试官与非技术面试官串行；RAG 题为 mock；终局 Markdown 评估报告。",
+    version="2.0.0",
     lifespan=lifespan,
 )
 
@@ -35,9 +33,8 @@ app.include_router(api_router)
 
 @app.get("/")
 def root():
-    """健康检查与文档入口。"""
     return {
-        "service": "interview-agent-proto",
+        "service": "interview-agent",
         "docs": "/docs",
         "openapi": "/openapi.json",
         "health": "/health",
@@ -46,10 +43,8 @@ def root():
 
 @app.get("/health")
 def health():
-    """健康检查。"""
-    agent = get_interview_agent()
     return {
         "status": "ok",
-        "agent_ready": agent is not None,
+        "technical_agent_ready": get_technical_agent() is not None,
+        "behavioral_agent_ready": get_behavioral_agent() is not None,
     }
-

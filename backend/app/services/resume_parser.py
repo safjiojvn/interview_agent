@@ -1,4 +1,4 @@
-"""Resume parsing service (PDF -> text -> structured JSON)."""
+"""PDF 简历提取文本，并用 LLM 转为结构化 JSON。"""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import io
 import json
 from typing import TYPE_CHECKING, Any
 
-from app.services.llm.model_provider import try_create_deepseek_model
+from app.services.llm_provider import try_create_deepseek_model
 
 try:
     import pdfplumber
@@ -20,7 +20,6 @@ if TYPE_CHECKING:
     from agno.agent import Agent  # pragma: no cover
 else:
     Agent = Any  # type: ignore[misc,assignment]
-
 
 _resume_agent: Agent | None = None
 
@@ -158,6 +157,4 @@ def structure_resume_text(resume_text: str) -> dict[str, Any]:
 
 def parse_resume_file(file_content: bytes, file_type: str) -> dict[str, Any]:
     resume_text = extract_text_from_file(file_content, file_type)
-    structured_resume = structure_resume_text(resume_text)
-    return structured_resume
-
+    return structure_resume_text(resume_text)

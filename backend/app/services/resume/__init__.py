@@ -1,2 +1,0 @@
-"""Resume domain services."""
-

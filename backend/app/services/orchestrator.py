@@ -1,0 +1,423 @@
+"""面试会话编排：先技术面试官，后非技术面试官；含 RAG 与深挖阶段。"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+import uuid   #生成唯一会话ID
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import Enum
+from typing import Any, Callable
+
+from app.services.answer_evaluator import evaluate_single_answer_sync #评估答案质量
+from app.services.behavioral_agent import (
+    generate_scenario_question,  #生成情景题
+    polish_rag_question as beh_polish_rag, #润色RAG问题
+    transition_from_technical,  #技术面试过渡语
+)
+from app.services.llm_provider import LLM_NOT_CONFIGURED_HINT #LLM未配置时的提示信息
+from app.services.mock_rag import retrieve_behavioral_questions, retrieve_technical_questions #从RAG检索问题和行为问题
+from app.services.technical_agent import (
+    generate_project_grilling_question, #生成项目追问
+    opening_message,  #开场白
+    polish_rag_question as tech_polish_rag, #润色RAG问题
+)
+#问题数量设置
+TECH_RAG_COUNT = 2       # 技术RAG问题数量
+TECH_PROJECT_ROUNDS = 3  # 技术深挖轮数
+BEH_RAG_COUNT = 2        # 行为RAG问题数量
+BEH_STORY_ROUNDS = 3     # 行为情景轮数
+
+#面试阶段枚举
+class InterviewPhase(str, Enum):
+    TECH_RAG = "technical_rag"
+    TECH_PROJECT = "technical_project"
+    BEH_RAG = "behavioral_rag"
+    BEH_STORY = "behavioral_story"
+    COMPLETED = "completed"
+
+#问题对类，包含问题、答案、时间戳、异步评估和元数据
+@dataclass
+class QAPair:
+    question: str
+    answer: str
+    timestamp: datetime = field(default_factory=datetime.now)
+    async_evaluation: dict[str, Any] | None = None #？
+    meta: dict[str, Any] | None = None #存储面试官类型、阶段等额外信息
+
+
+@dataclass
+class InterviewSession:
+    session_id: str #会话唯一标识
+    jd: str
+    resume: str | dict[str, Any]
+    resume_url: str | None = None #简历文件URL
+    pressure_mode: str = "normal"
+    phase: InterviewPhase = InterviewPhase.TECH_RAG
+    tech_rag_pool: list[str] = field(default_factory=list)
+    beh_rag_pool: list[str] = field(default_factory=list)
+    tech_rag_asked: int = 0 #已问技术RAG问题数
+    tech_project_round: int = 0 #技术项目深挖轮数
+    beh_rag_asked: int = 0 #已问行为RAG问题数
+    beh_story_round: int = 0 #行为情景故事轮数
+    qa_history: list[QAPair] = field(default_factory=list) #问答历史记录
+    created_at: datetime = field(default_factory=datetime.now)
+    updated_at: datetime = field(default_factory=datetime.now)
+
+    #添加新问题到历史记录，并更新时间戳。
+    def add_qa(self, question: str, meta: dict[str, Any] | None = None) -> None:
+        self.qa_history.append(QAPair(question=question, meta=meta or {}))
+        self.updated_at = datetime.now()
+    #更新最后一个问题的答案。
+    def update_last_answer(self, answer: str) -> None:
+        if self.qa_history:
+            self.qa_history[-1].answer = answer
+            self.updated_at = datetime.now()
+
+#内存存储所有面试会话，使用session_id作为键。 ？？redis
+_sessions: dict[str, InterviewSession] = {}
+
+#压缩历史对话
+def _compact_history(session: InterviewSession, max_chars: int = 8000) -> str:
+    lines: list[str] = []
+    for i, qa in enumerate(session.qa_history, 1):
+        q = (qa.question or "").strip()
+        a = (qa.answer or "").strip()
+        lines.append(f"Q{i}: {q}")
+        if a:
+            lines.append(f"A{i}: {a[:2000]}")
+    text = "\n".join(lines)
+    return text if len(text) <= max_chars else text[-max_chars:]
+
+#根据ID获取会话对象
+def get_session(session_id: str) -> InterviewSession | None:
+    return _sessions.get(session_id)
+
+#调度异步评估任务
+def _schedule_async_eval(
+    session_id: str,
+    qa_index: int,
+    bg: Callable[..., Any] | None,
+) -> None:
+    if bg is None:
+        return
+
+    def _job() -> None:
+        sess = _sessions.get(session_id)
+        if not sess or qa_index < 0 or qa_index >= len(sess.qa_history):
+            return
+        qa = sess.qa_history[qa_index]
+        meta = qa.meta or {}
+        try:
+            ev = evaluate_single_answer_sync(
+                question=qa.question,
+                answer=qa.answer or "",
+                jd=sess.jd,
+                resume=sess.resume,
+                agent_label=str(meta.get("agent", "")),
+                phase=str(meta.get("phase", "")),
+            )
+            qa.async_evaluation = ev
+        except Exception as e:
+            qa.async_evaluation = {"error": str(e), "suggestions": ""}
+
+    try:
+        bg(_job)
+    except Exception:
+        _job()
+
+#创建新会话
+def create_session(
+    *,
+    jd: str,
+    resume: str | dict[str, Any],
+    resume_url: str | None,
+    pressure_mode: str | None,
+    background_add_task: Callable[..., Any] | None = None,
+) -> tuple[str, str]:
+    sid = str(uuid.uuid4())
+    mode = (pressure_mode or "normal").lower().strip()
+    if mode not in {"gentle", "normal", "stress"}:
+        mode = "normal"
+
+    tech_pool = retrieve_technical_questions(jd, resume, top_k=max(TECH_RAG_COUNT + 2, 6))
+    beh_pool = retrieve_behavioral_questions(jd, resume, top_k=max(BEH_RAG_COUNT + 2, 5))
+
+    session = InterviewSession(
+        session_id=sid,
+        jd=jd,
+        resume=resume,
+        resume_url=resume_url,
+        pressure_mode=mode,
+        phase=InterviewPhase.TECH_RAG,
+        tech_rag_pool=tech_pool,
+        beh_rag_pool=beh_pool,
+    )
+    _sessions[sid] = session
+
+    #如果技术题库为空，抛出异常。!!!这里需要修改为如果技术题库为空，则大模型自己围绕技术栈出一些题目
+    if not tech_pool:
+        raise RuntimeError("技术题库为空，无法开始面试。")
+
+    first_base = tech_pool[0]
+    first_q = tech_polish_rag(jd, resume, first_base, index_one_based=1)
+    opener = opening_message(jd, resume)
+    combined = f"{opener}\n\n{first_q}".strip()
+
+    session.add_qa(
+        combined,
+        meta={
+            "phase": InterviewPhase.TECH_RAG.value,
+            "agent": "技术面试官",
+            "kind": "tech_rag",
+            "rag_index": 0,
+        },
+    )
+    session.tech_rag_asked = 1
+    return sid, combined
+
+
+def submit_answer_and_next_question(
+    session_id: str,
+    user_answer: str,
+    background_add_task: Callable[..., Any] | None = None,
+) -> tuple[str | None, bool, str | None, dict[str, Any]]:
+    session = get_session(session_id)
+    if not session:
+        raise ValueError(f"会话不存在: {session_id}")
+    if not session.qa_history:
+        raise ValueError("会话状态异常：无问题记录")
+    #更新最后一个问题的答案，记录索引用于异步评估。
+    session.update_last_answer(user_answer)
+    qa_index = len(session.qa_history) - 1
+
+    #包装后台任务执行器，调度异步评估。
+    def _bg_wrapper(fn: Callable[[], None]) -> None:
+        if background_add_task:
+            try:
+                background_add_task(fn)
+                return
+            except Exception:
+                pass
+        fn()
+
+    _schedule_async_eval(session_id, qa_index, _bg_wrapper)
+	#准备返回的元数据。
+    meta_out: dict[str, Any] = {"phase": session.phase.value}
+
+	#技术RAG阶段：如果未达到数量要求，从池中取下一个问题。
+
+    if session.phase == InterviewPhase.TECH_RAG:
+        if session.tech_rag_asked < TECH_RAG_COUNT and session.tech_rag_asked < len(session.tech_rag_pool):
+            idx = session.tech_rag_asked
+            base = session.tech_rag_pool[idx]
+            q = tech_polish_rag(session.jd, session.resume, base, index_one_based=idx + 1)
+            session.add_qa(
+                q,
+                meta={
+                    "phase": InterviewPhase.TECH_RAG.value,
+                    "agent": "技术面试官",
+                    "kind": "tech_rag",
+                    "rag_index": idx,
+                },
+            )
+            session.tech_rag_asked += 1
+            return q, False, None, meta_out
+		## RAG阶段完成，切换到项目深挖阶段
+        session.phase = InterviewPhase.TECH_PROJECT
+        session.tech_project_round = 1
+        hist = _compact_history(session)
+        q = generate_project_grilling_question(
+            session.jd,
+            session.resume,
+            hist,
+            round_one_based=session.tech_project_round,
+        )
+        if not q.strip():
+            raise RuntimeError(f"无法生成项目深挖问题。{LLM_NOT_CONFIGURED_HINT}")
+        session.add_qa(
+            q,
+            meta={
+                "phase": InterviewPhase.TECH_PROJECT.value,
+                "agent": "技术面试官",
+                "kind": "tech_project",
+                "round": session.tech_project_round,
+            },
+        )
+        return q, False, None, meta_out
+	#项目深挖阶段：如果未达到轮数要求，生成下一轮追问。
+    if session.phase == InterviewPhase.TECH_PROJECT:
+        if session.tech_project_round < TECH_PROJECT_ROUNDS:
+            session.tech_project_round += 1
+            hist = _compact_history(session)
+            q = generate_project_grilling_question(
+                session.jd,
+                session.resume,
+                hist,
+                round_one_based=session.tech_project_round,
+            )
+            if not q.strip():
+                raise RuntimeError(f"无法生成项目深挖问题。{LLM_NOT_CONFIGURED_HINT}")
+            session.add_qa(
+                q,
+                meta={
+                    "phase": InterviewPhase.TECH_PROJECT.value,
+                    "agent": "技术面试官",
+                    "kind": "tech_project",
+                    "round": session.tech_project_round,
+                },
+            )
+            return q, False, None, meta_out
+        # # 技术面试完成，切换到行为面试
+        session.phase = InterviewPhase.BEH_RAG
+        session.beh_rag_asked = 0
+        trans = transition_from_technical(session.jd, session.resume)
+        if not session.beh_rag_pool:
+			# 无行为RAG题库，直接进入情景故事
+            session.phase = InterviewPhase.BEH_STORY
+            session.beh_story_round = 1
+            hist = _compact_history(session)
+            q = generate_scenario_question(
+                session.jd,
+                session.resume,
+                hist,
+                round_one_based=session.beh_story_round,
+            )
+            combined = f"{trans}\n\n{q}".strip()
+            session.add_qa(
+                combined,
+                meta={
+                    "phase": InterviewPhase.BEH_STORY.value,
+                    "agent": "非技术面试官",
+                    "kind": "behavioral_story",
+                    "round": session.beh_story_round,
+                },
+            )
+            return combined, False, None, meta_out
+        # 有行为RAG题库，先问RAG问题
+        first_b = session.beh_rag_pool[0]
+        q_beh = beh_polish_rag(session.jd, session.resume, first_b, index_one_based=1)
+        combined = f"{trans}\n\n{q_beh}".strip()
+        session.add_qa(
+            combined,
+            meta={
+                "phase": InterviewPhase.BEH_RAG.value,
+                "agent": "非技术面试官",
+                "kind": "behavioral_rag",
+                "rag_index": 0,
+            },
+        )
+        session.beh_rag_asked = 1
+        return combined, False, None, meta_out
+    #行为RAG阶段：如果未达到数量要求，从池中取下一个问题。
+    if session.phase == InterviewPhase.BEH_RAG:
+        if session.beh_rag_asked < BEH_RAG_COUNT and session.beh_rag_asked < len(session.beh_rag_pool):
+            idx = session.beh_rag_asked
+            base = session.beh_rag_pool[idx]
+            q = beh_polish_rag(session.jd, session.resume, base, index_one_based=idx + 1)
+            session.add_qa(
+                q,
+                meta={
+                    "phase": InterviewPhase.BEH_RAG.value,
+                    "agent": "非技术面试官",
+                    "kind": "behavioral_rag",
+                    "rag_index": idx,
+                },
+            )
+            session.beh_rag_asked += 1
+            return q, False, None, meta_out
+		## RAG完成，切换到情景故事
+        session.phase = InterviewPhase.BEH_STORY
+        session.beh_story_round = 1
+        hist = _compact_history(session)
+        q = generate_scenario_question(
+            session.jd,
+            session.resume,
+            hist,
+            round_one_based=session.beh_story_round,
+        )
+        if not q.strip():
+            raise RuntimeError(f"无法生成情景追问。{LLM_NOT_CONFIGURED_HINT}")
+        session.add_qa(
+            q,
+            meta={
+                "phase": InterviewPhase.BEH_STORY.value,
+                "agent": "非技术面试官",
+                "kind": "behavioral_story",
+                "round": session.beh_story_round,
+            },
+        )
+        return q, False, None, meta_out
+	#情景故事阶段：如果未达到轮数要求，生成下一轮追问。
+    if session.phase == InterviewPhase.BEH_STORY:
+        if session.beh_story_round < BEH_STORY_ROUNDS:
+            session.beh_story_round += 1
+            hist = _compact_history(session)
+            q = generate_scenario_question(
+                session.jd,
+                session.resume,
+                hist,
+                round_one_based=session.beh_story_round,
+            )
+            if not q.strip():
+                raise RuntimeError(f"无法生成情景追问。{LLM_NOT_CONFIGURED_HINT}")
+            session.add_qa(
+                q,
+                meta={
+                    "phase": InterviewPhase.BEH_STORY.value,
+                    "agent": "非技术面试官",
+                    "kind": "behavioral_story",
+                    "round": session.beh_story_round,
+                },
+            )
+            return q, False, None, meta_out
+
+        session.phase = InterviewPhase.COMPLETED
+        end_msg = "本场模拟面试已结束，感谢你的参与。你可以查看完整评估报告。"
+        return None, True, end_msg, {**meta_out, "phase": InterviewPhase.COMPLETED.value}
+
+    session.phase = InterviewPhase.COMPLETED
+    return None, True, "面试已结束。", {"phase": InterviewPhase.COMPLETED.value}
+
+#获取会话摘要，返回会话的完整信息，包括所有问答历史和评估结果。
+def get_session_summary(session_id: str) -> dict[str, Any]:
+    session = get_session(session_id)
+    if not session:
+        return {}
+    return {
+        "session_id": session.session_id,
+        "jd": session.jd,
+        "resume_url": session.resume_url,
+        "phase": session.phase.value,
+        "question_count": len(session.qa_history),
+        "created_at": session.created_at.isoformat(),
+        "updated_at": session.updated_at.isoformat(),
+        "qa_history": [
+            {
+                "question": qa.question,
+                "answer": qa.answer,
+                "timestamp": qa.timestamp.isoformat(),
+                "async_evaluation": qa.async_evaluation,
+                "meta": qa.meta,
+            }
+            for qa in session.qa_history
+        ],
+    }
+
+#等待评估完成，设置超时时间（默认60秒），轮询检查每个有答案的QA对是否都有评估结果
+#每0.2秒检查一次，用于确保在生成最终报告前所有评估都已完成
+async def wait_for_pending_evaluations(session_id: str, timeout: float = 60.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        s = get_session(session_id)
+        if not s:
+            return
+        pending = False
+        for qa in s.qa_history:
+            if qa.answer and qa.async_evaluation is None:
+                pending = True
+                break
+        if not pending:
+            return
+        await asyncio.sleep(0.2)

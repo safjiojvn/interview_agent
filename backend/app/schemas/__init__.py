@@ -1,39 +1,45 @@
-"""API 请求/响应模型。"""
+"""HTTP 请求/响应 Pydantic 模型（按主题拆分为 resume / session / evaluation / upload）。"""
 
-from app.schemas.interview import (
+from app.schemas.evaluation import (
     AbilityAnalysis,
-    ContactInfo,
-    CreateSessionRequest,
-    CreateSessionResponse,
-    EducationItem,
-    ExperienceItem,
+    DimensionCommentary,
     FinalSummary,
     InterviewEvaluationResponse,
     InterviewReplayItem,
-    NextQuestionRequest,
-    NextQuestionResponse,
     NonTechnicalRadar,
-    ParseResumeResponse,
-    SessionSummaryResponse,
-    StructuredResume,
     TechnicalRadar,
 )
+from app.schemas.resume import (
+    ContactInfo,
+    EducationItem,
+    ExperienceItem,
+    StructuredResume,
+)
+from app.schemas.session import (
+    CreateSessionRequest,
+    CreateSessionResponse,
+    NextQuestionRequest,
+    NextQuestionResponse,
+    SessionSummaryResponse,
+)
+from app.schemas.upload import ParseResumeResponse
 
 __all__ = [
-    "AbilityAnalysis",
     "ContactInfo",
-    "CreateSessionRequest",
-    "CreateSessionResponse",
     "EducationItem",
     "ExperienceItem",
-    "FinalSummary",
-    "InterviewEvaluationResponse",
-    "InterviewReplayItem",
+    "StructuredResume",
+    "ParseResumeResponse",
+    "CreateSessionRequest",
+    "CreateSessionResponse",
     "NextQuestionRequest",
     "NextQuestionResponse",
-    "NonTechnicalRadar",
-    "ParseResumeResponse",
     "SessionSummaryResponse",
-    "StructuredResume",
     "TechnicalRadar",
+    "NonTechnicalRadar",
+    "AbilityAnalysis",
+    "DimensionCommentary",
+    "InterviewReplayItem",
+    "FinalSummary",
+    "InterviewEvaluationResponse",
 ]

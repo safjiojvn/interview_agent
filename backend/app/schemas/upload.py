@@ -1,13 +1,10 @@
-"""Upload/parse resume schemas."""
+"""简历上传解析响应。"""
 
 from pydantic import BaseModel, Field
 
-from app.schemas.interview.resume import StructuredResume
+from app.schemas.resume import StructuredResume
 
 
 class ParseResumeResponse(BaseModel):
-    """简历解析响应"""
-
     structured_resume: StructuredResume = Field(..., description="结构化的简历 JSON")
     raw_text: str = Field(..., description="从文件中提取的原始文本")
-

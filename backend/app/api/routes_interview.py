@@ -1,0 +1,260 @@
+"""面试流程与评估 HTTP 接口。"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile
+from fastapi.responses import PlainTextResponse
+
+from app.schemas import (
+    CreateSessionRequest,
+    CreateSessionResponse,
+    InterviewEvaluationResponse,
+    NextQuestionRequest,
+    NextQuestionResponse,
+    ParseResumeResponse,
+    SessionSummaryResponse,
+    StructuredResume,
+)
+from app.schemas.evaluation import (
+    AbilityAnalysis,
+    DimensionCommentary,
+    FinalSummary,
+    InterviewReplayItem,
+    NonTechnicalRadar,
+    TechnicalRadar,
+)
+from app.services.orchestrator import (
+    create_session,
+    get_session,
+    get_session_summary,
+    submit_answer_and_next_question,
+    wait_for_pending_evaluations,
+)
+from app.services.report_service import generate_interview_evaluation
+from app.services.resume_parser import parse_resume_file
+
+router = APIRouter()
+
+#构建评估原始数据
+async def _build_evaluation_raw(session_id: str) -> dict[str, Any]:
+    session = get_session(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail=f"会话不存在: {session_id}")
+    if session.phase.value != "completed":
+        raise HTTPException(status_code=400, detail="面试尚未结束，无法生成终局报告。")
+
+    await wait_for_pending_evaluations(session_id, timeout=90.0)
+
+    qa_items: list[dict[str, Any]] = []
+    for qa in session.qa_history:
+        qa_items.append(
+            {
+                "question": qa.question,
+                "answer": qa.answer,
+                "meta": qa.meta or {},
+                "async_evaluation": qa.async_evaluation,
+            }
+        )
+
+    answered = [x for x in qa_items if x.get("answer")]
+    if not answered:
+        raise HTTPException(status_code=400, detail="没有已回答的记录。")
+
+    try:
+        return generate_interview_evaluation(
+            session_id=session_id,
+            jd=session.jd,
+            resume=session.resume,
+            resume_url=session.resume_url,
+            qa_items=qa_items,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"生成评估失败: {e}") from e
+
+#标准化简历数据
+def _normalize_resume(resume_input: Any) -> str | dict[str, Any]:
+    if hasattr(resume_input, "model_dump"):
+        return resume_input.model_dump()
+    if hasattr(resume_input, "dict"):
+        return resume_input.dict()
+    return resume_input
+
+#转换为评估响应模型
+def _to_evaluation_response(data: dict[str, Any]) -> InterviewEvaluationResponse:
+    fs = data.get("final_summary") or {}
+    dc = data.get("dimension_commentary") or {}
+    replay_raw = data.get("interview_replay") or []
+    replay = [
+        InterviewReplayItem(
+            question=item.get("question", ""),
+            answer_summary=item.get("answer_summary", ""),
+            score=float(item.get("score", 0)),
+            improvement_suggestion=item.get("improvement_suggestion", ""),
+            evaluation=item.get("evaluation", ""),
+            optimization_note=item.get("optimization_note", ""),
+        )
+        for item in replay_raw
+    ]
+    return InterviewEvaluationResponse(
+        session_id=data["session_id"],
+        overall_score=float(data["overall_score"]),
+        technical_radar=TechnicalRadar(**data["technical_radar"]),
+        non_technical_radar=NonTechnicalRadar(**data["non_technical_radar"]),
+        ability_analysis=AbilityAnalysis(
+            technical=data.get("ability_analysis", {}).get("technical", {}),
+            non_technical=data.get("ability_analysis", {}).get("non_technical", {}),
+        ),
+        dimension_commentary=DimensionCommentary(
+            technical_overview=dc.get("technical_overview", ""),
+            non_technical_overview=dc.get("non_technical_overview", ""),
+        ),
+        interview_replay=replay,
+        final_summary=FinalSummary(
+            total_comment=fs.get("total_comment", ""),
+            comprehensive_suggestions=fs.get("comprehensive_suggestions", ""),
+        ),
+        report_markdown=data.get("report_markdown", ""),
+        jd=data.get("jd", ""),
+        resume_url=data.get("resume_url"),
+        report_saved_path=data.get("report_saved_path"),
+    )
+
+
+@router.post(
+    "/session",
+    response_model=CreateSessionResponse,
+    summary="创建面试会话并返回第一题",
+)
+def post_create_session(body: CreateSessionRequest) -> CreateSessionResponse:
+    try:
+        resume_input = _normalize_resume(body.resume)
+        sid, first_q = create_session(
+            jd=body.jd,
+            resume=resume_input,
+            resume_url=body.resume_url,
+            pressure_mode=body.pressure_mode,
+            background_add_task=None,
+        )
+        sess = get_session(sid)
+        phase = sess.phase.value if sess else ""
+        return CreateSessionResponse(session_id=sid, first_question=first_q, phase=phase)
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"创建会话失败: {e}") from e
+
+
+@router.post(
+    "/answer",
+    response_model=NextQuestionResponse,
+    summary="提交上一题回答并获取下一题",
+)
+def post_answer(body: NextQuestionRequest, background_tasks: BackgroundTasks) -> NextQuestionResponse:
+    try:
+        q, ended, end_msg, meta = submit_answer_and_next_question(
+            body.session_id,
+            body.user_answer,
+            background_add_task=background_tasks.add_task,
+        )
+        sess = get_session(body.session_id)
+        n = len(sess.qa_history) if sess else 0
+        if ended:
+            return NextQuestionResponse(
+                question=end_msg or "",
+                question_number=n,
+                is_follow_up=False,
+                interview_ended=True,
+                end_message=end_msg,
+                phase=meta.get("phase", ""),
+            )
+        last_meta = (sess.qa_history[-1].meta if sess and sess.qa_history else {}) or {}
+        kind = str(last_meta.get("kind", ""))
+        is_fu = kind in {"tech_project", "behavioral_story"}
+        return NextQuestionResponse(
+            question=q or "",
+            question_number=n,
+            is_follow_up=is_fu,
+            interview_ended=False,
+            end_message=None,
+            phase=meta.get("phase", ""),
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"提交失败: {e}") from e
+
+
+@router.get(
+    "/session/{session_id}",
+    response_model=SessionSummaryResponse,
+    summary="获取会话摘要（含异步评估）",
+)
+def get_session_info(session_id: str) -> SessionSummaryResponse:
+    summary = get_session_summary(session_id)
+    if not summary:
+        raise HTTPException(status_code=404, detail=f"会话不存在: {session_id}")
+    return SessionSummaryResponse(**summary)
+
+
+@router.get(
+    "/session/{session_id}/evaluation",
+    response_model=InterviewEvaluationResponse,
+    summary="终局综合评估（Markdown + 结构化维度）",
+)
+async def get_evaluation(session_id: str) -> InterviewEvaluationResponse:
+    raw = await _build_evaluation_raw(session_id)
+    return _to_evaluation_response(raw)
+
+
+@router.get(
+    "/session/{session_id}/report.md",
+    summary="下载 Markdown 评估报告（纯文本）",
+    response_class=PlainTextResponse,
+)
+async def download_report_markdown(session_id: str) -> PlainTextResponse:
+    raw = await _build_evaluation_raw(session_id)
+    md = raw.get("report_markdown", "")
+    return PlainTextResponse(
+        content=md,
+        media_type="text/markdown; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="interview_report_{session_id}.md"',
+        },
+    )
+
+
+@router.post(
+    "/parse-resume",
+    response_model=ParseResumeResponse,
+    summary="上传并解析 PDF 简历",
+)
+async def post_parse_resume(file: UploadFile = File(...)) -> ParseResumeResponse:
+    try:
+        file_content = await file.read()
+        file_type = file.content_type or file.filename or ""
+        file_type_lower = file_type.lower()
+        if not ("pdf" in file_type_lower or file_type_lower.endswith(".pdf")):
+            raise HTTPException(
+                status_code=400,
+                detail="目前仅支持 PDF 格式的简历文件。",
+            )
+        structured_resume_dict = parse_resume_file(file_content, file_type)
+        structured_resume = StructuredResume(**structured_resume_dict)
+        return ParseResumeResponse(
+            structured_resume=structured_resume,
+            raw_text=structured_resume.raw_text,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"简历解析失败: {e}") from e
