@@ -55,12 +55,16 @@ class InterviewEvaluationResponse(BaseModel):
     )
     interview_replay: list[InterviewReplayItem] = Field(..., description="逐题复盘")
     final_summary: FinalSummary = Field(..., description="总体评价与建议")
-    report_markdown: str = Field(..., description="完整报告 Markdown")
+    report_markdown: str = Field(
+        ...,
+        description=(
+            "完整报告 Markdown；雷达图不占位为图片，含 HTML 注释占位 "
+            "`<!-- interview-agent-radar:technical -->` 与 "
+            "`<!-- interview-agent-radar:non_technical -->`，"
+            "客户端解析后在该行位置插入根据 technical_radar / non_technical_radar 自绘的图表"
+        ),
+    )
     jd: str = Field(default="", description="岗位描述副本")
     resume_url: str | None = Field(default=None, description="简历链接（若有）")
-    report_saved_path: str | None = Field(
-        default=None,
-        description="若配置了 EVAL_REPORT_DIR，则为写入本地的 Markdown 路径",
-    )
 
     model_config = {"extra": "ignore"}

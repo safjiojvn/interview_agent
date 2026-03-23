@@ -3,7 +3,8 @@
 针对应届毕业生互联网行业的模拟面试 Agent 原型，**B 角色：后端架构 + Agno 框架集成**。
 
 > **快速开始**：查看 [QUICKSTART.md](./QUICKSTART.md) 获取 5 步快速运行指南  
-> **详细安装**：查看 [INSTALL.md](./INSTALL.md) 获取完整安装说明和问题排查
+> **详细安装**：查看 [INSTALL.md](./INSTALL.md) 获取完整安装说明和问题排查  
+> **Swagger 联调**：在 `http://127.0.0.1:8000/docs` 按步骤测试全流程，见 [docs/Swagger测试流程.md](./docs/Swagger测试流程.md)
 
 ## 如何运行后端（从零到可用）
 
@@ -303,7 +304,7 @@ python main.py
      -H "Content-Type: application/json" \
      -d '{
        "jd": "后端开发工程师，要求 Python 和分布式系统经验",
-       "resume": "张三，有3年Python开发经验"
+       "resume": "张三，后端约3年；订单中心 Python+MySQL+Redis；支付回调与对账；Go 微服务与 Docker 部署"
      }'
    ```
 

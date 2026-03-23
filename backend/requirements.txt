@@ -5,11 +5,16 @@ uvicorn[standard]>=0.27.0
 # 配置
 python-dotenv>=1.0.0
 
-# Agno + DeepSeek
+# Agno + DeepSeek（DeepSeek 模型经 OpenAI 兼容层，需 openai）
 agno>=2.0.0
+openai>=1.0.0
 
 # 简历 PDF 解析
 pdfplumber>=0.10.0
+
+# 报告内嵌雷达图
+matplotlib>=3.8.0
+numpy>=1.26.0
 
 # 可选：HTTP 调试
 requests>=2.31.0

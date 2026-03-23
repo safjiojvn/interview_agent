@@ -122,7 +122,6 @@ def _to_evaluation_response(data: dict[str, Any]) -> InterviewEvaluationResponse
         report_markdown=data.get("report_markdown", ""),
         jd=data.get("jd", ""),
         resume_url=data.get("resume_url"),
-        report_saved_path=data.get("report_saved_path"),
     )
 
 
@@ -175,7 +174,20 @@ def post_answer(body: NextQuestionRequest, background_tasks: BackgroundTasks) ->
             )
         last_meta = (sess.qa_history[-1].meta if sess and sess.qa_history else {}) or {}
         kind = str(last_meta.get("kind", ""))
-        is_fu = kind in {"tech_project", "behavioral_story"}
+        try:
+            rnd = int(last_meta.get("round") or 1)
+        except (TypeError, ValueError):
+            rnd = 1
+        # 项目深挖：以 meta.is_follow_up 为准（新开一段项目经历的首问为 false）；情景题仍按轮次
+        if kind == "tech_project":
+            if "is_follow_up" in last_meta:
+                is_fu = bool(last_meta.get("is_follow_up"))
+            else:
+                is_fu = rnd >= 2
+        elif kind == "behavioral_story":
+            is_fu = rnd >= 2
+        else:
+            is_fu = False
         return NextQuestionResponse(
             question=q or "",
             question_number=n,

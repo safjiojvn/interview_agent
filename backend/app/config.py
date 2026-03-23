@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 
+# 先加载 backend/.env（与从哪一级目录启动 uvicorn 无关），再允许当前工作目录覆盖
+_backend_dir = Path(__file__).resolve().parent.parent
+load_dotenv(_backend_dir / ".env")
 load_dotenv()
 
 
@@ -12,9 +16,6 @@ class Settings:
 
     DEEPSEEK_API_KEY: str | None = os.getenv("DEEPSEEK_API_KEY") or None
     DEEPSEEK_MODEL_ID: str = os.getenv("DEEPSEEK_MODEL_ID", "deepseek-chat")
-
-    # 若设置，则生成报告时额外写入该目录：`interview_report_{session_id}.md`
-    EVAL_REPORT_DIR: str | None = os.getenv("EVAL_REPORT_DIR") or None
 
 
 settings = Settings()

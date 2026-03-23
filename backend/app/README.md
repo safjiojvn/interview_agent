@@ -7,7 +7,7 @@
 | 文件 | 职责 |
 |------|------|
 | `main.py` | FastAPI 应用、生命周期、健康检查 |
-| `config.py` | 环境变量与 `settings`（DeepSeek、报告输出目录等） |
+| `config.py` | 环境变量与 `settings`（DeepSeek 等） |
 
 ## `api/`
 
@@ -39,7 +39,8 @@
 | `answer_evaluator.py` | 单题异步评估 |
 | `evaluator.py` | 终局 LLM 综合评估（JSON 结构化） |
 | `report_markdown.py` | 终局报告 Markdown 渲染 |
-| `report_service.py` | 终局评估编排、缓存、可选落盘 |
+| `report_radar_charts.py` | （可选）Matplotlib 生成雷达图 PNG/Base64；正式报告 Markdown 中雷达由客户端占位符插入 |
+| `report_service.py` | 终局评估编排、内存缓存；`report_markdown` 经 API 返回给客户端 |
 | `orchestrator.py` | 会话状态机、阶段切换、内存会话存储 |
 
 ## 请求路径（不变）

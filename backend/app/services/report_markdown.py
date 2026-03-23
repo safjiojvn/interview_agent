@@ -1,8 +1,16 @@
-"""将结构化评估结果渲染为 Markdown 报告。"""
+"""将结构化评估结果渲染为 Markdown 报告。
+
+雷达图不内嵌图片：使用占位注释，由 App/Web 解析后在对应位置插入根据
+`technical_radar` / `non_technical_radar` 自绘的图表。
+"""
 
 from __future__ import annotations
 
 from typing import Any
+
+# 客户端按行查找并替换为雷达图视图（或拆分为多段渲染）
+REPORT_RADAR_PLACEHOLDER_TECHNICAL = "<!-- interview-agent-radar:technical -->"
+REPORT_RADAR_PLACEHOLDER_NON_TECHNICAL = "<!-- interview-agent-radar:non_technical -->"
 
 
 def build_interview_report_markdown(data: dict[str, Any]) -> str:
@@ -66,9 +74,20 @@ def build_interview_report_markdown(data: dict[str, Any]) -> str:
             "",
             "---",
             "",
-            "## 4. 维度评分（雷达图数据）",
+            "## 4. 维度评分（雷达图）",
             "",
-            "### 技术维度（0~10）",
+        ]
+    )
+
+    lines.extend(
+        [
+            "### 技术维度雷达图",
+            "",
+            REPORT_RADAR_PLACEHOLDER_TECHNICAL,
+            "",
+            "*（此处由客户端根据 `technical_radar` 绘制并插入雷达图；下方为各维度分数。）*",
+            "",
+            "#### 技术维度分数（0~10）",
             "",
         ]
     )
@@ -81,7 +100,21 @@ def build_interview_report_markdown(data: dict[str, Any]) -> str:
     }
     for k, label in tech_labels.items():
         lines.append(f"- **{label}**：{tr.get(k, 0)}")
-    lines.extend(["", dc.get("technical_overview", ""), "", "### 非技术维度（0~10）", ""])
+    lines.extend(
+        [
+            "",
+            dc.get("technical_overview", ""),
+            "",
+            "### 非技术维度雷达图",
+            "",
+            REPORT_RADAR_PLACEHOLDER_NON_TECHNICAL,
+            "",
+            "*（此处由客户端根据 `non_technical_radar` 绘制并插入雷达图；下方为各维度分数。）*",
+            "",
+            "#### 非技术维度分数（0~10）",
+            "",
+        ]
+    )
     ntech_labels = {
         "self_awareness": "自我认知",
         "learning_ability": "学习能力",

@@ -17,11 +17,13 @@ from app.services.behavioral_agent import (
     transition_from_technical,  #技术面试过渡语
 )
 from app.services.llm_provider import LLM_NOT_CONFIGURED_HINT #LLM未配置时的提示信息
-from app.services.mock_rag import retrieve_behavioral_questions, retrieve_technical_questions #从RAG检索问题和行为问题
+from app.services.mock_rag import retrieve_behavioral_questions, retrieve_technical_questions  # 从RAG检索问题和行为问题
+from app.services.question_sanitize import normalize_question_text, strip_leading_greeting
 from app.services.technical_agent import (
-    generate_project_grilling_question, #生成项目追问
-    opening_message,  #开场白
-    polish_rag_question as tech_polish_rag, #润色RAG问题
+    SELF_INTRO_PROMPT,
+    generate_project_grilling_question,  # 生成项目追问
+    opening_message,  # 开场白
+    polish_rag_question as tech_polish_rag,  # 润色RAG问题
 )
 #问题数量设置
 TECH_RAG_COUNT = 2       # 技术RAG问题数量
@@ -31,6 +33,7 @@ BEH_STORY_ROUNDS = 3     # 行为情景轮数
 
 #面试阶段枚举
 class InterviewPhase(str, Enum):
+    SELF_INTRO = "self_intro"
     TECH_RAG = "technical_rag"
     TECH_PROJECT = "technical_project"
     BEH_RAG = "behavioral_rag"
@@ -41,9 +44,9 @@ class InterviewPhase(str, Enum):
 @dataclass
 class QAPair:
     question: str
-    answer: str
+    answer: str = ""
     timestamp: datetime = field(default_factory=datetime.now)
-    async_evaluation: dict[str, Any] | None = None #？
+    async_evaluation: dict[str, Any] | None = None 
     meta: dict[str, Any] | None = None #存储面试官类型、阶段等额外信息
 
 
@@ -54,7 +57,7 @@ class InterviewSession:
     resume: str | dict[str, Any]
     resume_url: str | None = None #简历文件URL
     pressure_mode: str = "normal"
-    phase: InterviewPhase = InterviewPhase.TECH_RAG
+    phase: InterviewPhase = InterviewPhase.SELF_INTRO
     tech_rag_pool: list[str] = field(default_factory=list)
     beh_rag_pool: list[str] = field(default_factory=list)
     tech_rag_asked: int = 0 #已问技术RAG问题数
@@ -67,7 +70,12 @@ class InterviewSession:
 
     #添加新问题到历史记录，并更新时间戳。
     def add_qa(self, question: str, meta: dict[str, Any] | None = None) -> None:
-        self.qa_history.append(QAPair(question=question, meta=meta or {}))
+        m = meta or {}
+        q = normalize_question_text(question)
+        kind = str(m.get("kind", ""))
+        if kind in ("behavioral_rag", "behavioral_story"):
+            q = strip_leading_greeting(q)
+        self.qa_history.append(QAPair(question=q, meta=m))
         self.updated_at = datetime.now()
     #更新最后一个问题的答案。
     def update_last_answer(self, answer: str) -> None:
@@ -77,6 +85,10 @@ class InterviewSession:
 
 #内存存储所有面试会话，使用session_id作为键。 ？？redis
 _sessions: dict[str, InterviewSession] = {}
+
+
+def _last_question(session: InterviewSession) -> str:
+    return session.qa_history[-1].question if session.qa_history else ""
 
 #压缩历史对话
 def _compact_history(session: InterviewSession, max_chars: int = 8000) -> str:
@@ -150,7 +162,7 @@ def create_session(
         resume=resume,
         resume_url=resume_url,
         pressure_mode=mode,
-        phase=InterviewPhase.TECH_RAG,
+        phase=InterviewPhase.SELF_INTRO,
         tech_rag_pool=tech_pool,
         beh_rag_pool=beh_pool,
     )
@@ -160,22 +172,19 @@ def create_session(
     if not tech_pool:
         raise RuntimeError("技术题库为空，无法开始面试。")
 
-    first_base = tech_pool[0]
-    first_q = tech_polish_rag(jd, resume, first_base, index_one_based=1)
     opener = opening_message(jd, resume)
-    combined = f"{opener}\n\n{first_q}".strip()
+    combined = f"{opener.rstrip()}{SELF_INTRO_PROMPT}".strip()
 
     session.add_qa(
         combined,
         meta={
-            "phase": InterviewPhase.TECH_RAG.value,
+            "phase": InterviewPhase.SELF_INTRO.value,
             "agent": "技术面试官",
-            "kind": "tech_rag",
-            "rag_index": 0,
+            "kind": "self_intro",
         },
     )
-    session.tech_rag_asked = 1
-    return sid, combined
+    session.tech_rag_asked = 0
+    return sid, _last_question(session)
 
 
 def submit_answer_and_next_question(
@@ -203,8 +212,28 @@ def submit_answer_and_next_question(
         fn()
 
     _schedule_async_eval(session_id, qa_index, _bg_wrapper)
-	#准备返回的元数据。
-    meta_out: dict[str, Any] = {"phase": session.phase.value}
+
+    def _response_meta() -> dict[str, Any]:
+        """必须与当前 session.phase 一致（本函数内会多次改 phase，勿在开头缓存 phase）。"""
+        return {"phase": session.phase.value}
+
+    # 已答完自我介绍，进入技术 RAG 第一题
+    if session.phase == InterviewPhase.SELF_INTRO:
+        session.phase = InterviewPhase.TECH_RAG
+        idx = 0
+        base = session.tech_rag_pool[idx]
+        q = tech_polish_rag(session.jd, session.resume, base, index_one_based=idx + 1)
+        session.add_qa(
+            q,
+            meta={
+                "phase": InterviewPhase.TECH_RAG.value,
+                "agent": "技术面试官",
+                "kind": "tech_rag",
+                "rag_index": idx,
+            },
+        )
+        session.tech_rag_asked = 1
+        return _last_question(session), False, None, _response_meta()
 
 	#技术RAG阶段：如果未达到数量要求，从池中取下一个问题。
 
@@ -223,12 +252,12 @@ def submit_answer_and_next_question(
                 },
             )
             session.tech_rag_asked += 1
-            return q, False, None, meta_out
+            return _last_question(session), False, None, _response_meta()
 		## RAG阶段完成，切换到项目深挖阶段
         session.phase = InterviewPhase.TECH_PROJECT
         session.tech_project_round = 1
         hist = _compact_history(session)
-        q = generate_project_grilling_question(
+        q, tech_fu = generate_project_grilling_question(
             session.jd,
             session.resume,
             hist,
@@ -243,15 +272,16 @@ def submit_answer_and_next_question(
                 "agent": "技术面试官",
                 "kind": "tech_project",
                 "round": session.tech_project_round,
+                "is_follow_up": bool(tech_fu),
             },
         )
-        return q, False, None, meta_out
+        return _last_question(session), False, None, _response_meta()
 	#项目深挖阶段：如果未达到轮数要求，生成下一轮追问。
     if session.phase == InterviewPhase.TECH_PROJECT:
         if session.tech_project_round < TECH_PROJECT_ROUNDS:
             session.tech_project_round += 1
             hist = _compact_history(session)
-            q = generate_project_grilling_question(
+            q, tech_fu = generate_project_grilling_question(
                 session.jd,
                 session.resume,
                 hist,
@@ -266,13 +296,15 @@ def submit_answer_and_next_question(
                     "agent": "技术面试官",
                     "kind": "tech_project",
                     "round": session.tech_project_round,
+                    "is_follow_up": bool(tech_fu),
                 },
             )
-            return q, False, None, meta_out
+            return _last_question(session), False, None, _response_meta()
         # # 技术面试完成，切换到行为面试
         session.phase = InterviewPhase.BEH_RAG
         session.beh_rag_asked = 0
         trans = transition_from_technical(session.jd, session.resume)
+        trans = strip_leading_greeting(normalize_question_text(trans))
         if not session.beh_rag_pool:
 			# 无行为RAG题库，直接进入情景故事
             session.phase = InterviewPhase.BEH_STORY
@@ -284,7 +316,8 @@ def submit_answer_and_next_question(
                 hist,
                 round_one_based=session.beh_story_round,
             )
-            combined = f"{trans}\n\n{q}".strip()
+            q = strip_leading_greeting(normalize_question_text(q))
+            combined = f"{trans.rstrip()}{q}".strip()
             session.add_qa(
                 combined,
                 meta={
@@ -294,11 +327,12 @@ def submit_answer_and_next_question(
                     "round": session.beh_story_round,
                 },
             )
-            return combined, False, None, meta_out
+            return _last_question(session), False, None, _response_meta()
         # 有行为RAG题库，先问RAG问题
         first_b = session.beh_rag_pool[0]
         q_beh = beh_polish_rag(session.jd, session.resume, first_b, index_one_based=1)
-        combined = f"{trans}\n\n{q_beh}".strip()
+        q_beh = strip_leading_greeting(normalize_question_text(q_beh))
+        combined = f"{trans.rstrip()}{q_beh}".strip()
         session.add_qa(
             combined,
             meta={
@@ -309,7 +343,7 @@ def submit_answer_and_next_question(
             },
         )
         session.beh_rag_asked = 1
-        return combined, False, None, meta_out
+        return _last_question(session), False, None, _response_meta()
     #行为RAG阶段：如果未达到数量要求，从池中取下一个问题。
     if session.phase == InterviewPhase.BEH_RAG:
         if session.beh_rag_asked < BEH_RAG_COUNT and session.beh_rag_asked < len(session.beh_rag_pool):
@@ -326,7 +360,7 @@ def submit_answer_and_next_question(
                 },
             )
             session.beh_rag_asked += 1
-            return q, False, None, meta_out
+            return _last_question(session), False, None, _response_meta()
 		## RAG完成，切换到情景故事
         session.phase = InterviewPhase.BEH_STORY
         session.beh_story_round = 1
@@ -348,7 +382,7 @@ def submit_answer_and_next_question(
                 "round": session.beh_story_round,
             },
         )
-        return q, False, None, meta_out
+        return _last_question(session), False, None, _response_meta()
 	#情景故事阶段：如果未达到轮数要求，生成下一轮追问。
     if session.phase == InterviewPhase.BEH_STORY:
         if session.beh_story_round < BEH_STORY_ROUNDS:
@@ -371,11 +405,11 @@ def submit_answer_and_next_question(
                     "round": session.beh_story_round,
                 },
             )
-            return q, False, None, meta_out
+            return _last_question(session), False, None, _response_meta()
 
         session.phase = InterviewPhase.COMPLETED
         end_msg = "本场模拟面试已结束，感谢你的参与。你可以查看完整评估报告。"
-        return None, True, end_msg, {**meta_out, "phase": InterviewPhase.COMPLETED.value}
+        return None, True, end_msg, _response_meta()
 
     session.phase = InterviewPhase.COMPLETED
     return None, True, "面试已结束。", {"phase": InterviewPhase.COMPLETED.value}

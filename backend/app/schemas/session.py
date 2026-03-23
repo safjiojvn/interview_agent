@@ -22,8 +22,14 @@ class CreateSessionRequest(BaseModel):
 
 class CreateSessionResponse(BaseModel):
     session_id: str = Field(..., description="会话 ID")
-    first_question: str = Field(..., description="第一题（技术 RAG + 开场）")
-    phase: str = Field(..., description="当前环节标识")
+    first_question: str = Field(
+        ...,
+        description="第一题：开场欢迎语（含「欢迎参加本次……的面试」）+ 请候选人自我介绍",
+    )
+    phase: str = Field(
+        ...,
+        description="当前环节：创建后为 self_intro（欢迎与自我介绍）；答题后进入 technical_rag 等",
+    )
 
 
 class NextQuestionRequest(BaseModel):
@@ -34,7 +40,14 @@ class NextQuestionRequest(BaseModel):
 class NextQuestionResponse(BaseModel):
     question: str = Field(..., description="下一题或结束提示")
     question_number: int = Field(..., description="当前已累计题目数")
-    is_follow_up: bool = Field(default=False, description="是否为追问")
+    is_follow_up: bool = Field(
+        default=False,
+        description=(
+            "是否为追问：项目深挖以服务端判定为准——承接上一轮同一项目/话题的深挖为 true，"
+            "新开一段项目经历的首问为 false；情景故事第 2 轮及以后同线深挖为 true；"
+            "技术/行为 RAG、首轮情景题为 false"
+        ),
+    )
     interview_ended: bool = Field(default=False, description="面试是否结束")
     end_message: str | None = Field(default=None, description="结束语")
     phase: str = Field(default="", description="当前环节")
