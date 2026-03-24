@@ -9,6 +9,7 @@ from fastapi import FastAPI
 
 from app.api import api_router
 from app.services.behavioral_agent import get_behavioral_agent
+from app.services.persistence import init_persistence
 from app.services.technical_agent import get_technical_agent
 
 load_dotenv()
@@ -16,6 +17,7 @@ load_dotenv()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    init_persistence()
     _ = get_technical_agent()
     _ = get_behavioral_agent()
     yield

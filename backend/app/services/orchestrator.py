@@ -18,6 +18,7 @@ from app.services.behavioral_agent import (
 )
 from app.services.llm_provider import LLM_NOT_CONFIGURED_HINT #LLM未配置时的提示信息
 from app.services.mock_rag import retrieve_behavioral_questions, retrieve_technical_questions  # 从RAG检索问题和行为问题
+from app.services.persistence import load_session, save_session
 from app.services.question_sanitize import normalize_question_text, strip_leading_greeting
 from app.services.technical_agent import (
     SELF_INTRO_PROMPT,
@@ -28,8 +29,8 @@ from app.services.technical_agent import (
 #问题数量设置
 TECH_RAG_COUNT = 2       # 技术RAG问题数量
 TECH_PROJECT_ROUNDS = 3  # 技术深挖轮数
-BEH_RAG_COUNT = 2        # 行为RAG问题数量
-BEH_STORY_ROUNDS = 3     # 行为情景轮数
+BEH_RAG_COUNT = 2       # 行为RAG问题数量
+BEH_STORY_ROUNDS = 3    # 行为情景轮数
 
 #面试阶段枚举
 class InterviewPhase(str, Enum):
@@ -77,14 +78,103 @@ class InterviewSession:
             q = strip_leading_greeting(q)
         self.qa_history.append(QAPair(question=q, meta=m))
         self.updated_at = datetime.now()
+        _persist_session(self)
     #更新最后一个问题的答案。
     def update_last_answer(self, answer: str) -> None:
         if self.qa_history:
             self.qa_history[-1].answer = answer
             self.updated_at = datetime.now()
+            _persist_session(self)
 
-#内存存储所有面试会话，使用session_id作为键。 ？？redis
+#内存存储所有面试会话，使用session_id作为键。 
 _sessions: dict[str, InterviewSession] = {}
+
+
+def _serialize_session(session: InterviewSession) -> dict[str, Any]:
+    return {
+        "session_id": session.session_id,
+        "jd": session.jd,
+        "resume": session.resume,
+        "resume_url": session.resume_url,
+        "pressure_mode": session.pressure_mode,
+        "phase": session.phase.value,
+        "tech_rag_pool": session.tech_rag_pool,
+        "beh_rag_pool": session.beh_rag_pool,
+        "tech_rag_asked": session.tech_rag_asked,
+        "tech_project_round": session.tech_project_round,
+        "beh_rag_asked": session.beh_rag_asked,
+        "beh_story_round": session.beh_story_round,
+        "qa_history": [
+            {
+                "question": qa.question,
+                "answer": qa.answer,
+                "timestamp": qa.timestamp.isoformat(),
+                "async_evaluation": qa.async_evaluation,
+                "meta": qa.meta,
+            }
+            for qa in session.qa_history
+        ],
+        "created_at": session.created_at.isoformat(),
+        "updated_at": session.updated_at.isoformat(),
+    }
+
+
+def _deserialize_session(data: dict[str, Any]) -> InterviewSession:
+    qa_history: list[QAPair] = []
+    for item in data.get("qa_history") or []:
+        ts_raw = item.get("timestamp")
+        try:
+            ts = datetime.fromisoformat(ts_raw) if ts_raw else datetime.now()
+        except Exception:
+            ts = datetime.now()
+        qa_history.append(
+            QAPair(
+                question=str(item.get("question") or ""),
+                answer=str(item.get("answer") or ""),
+                timestamp=ts,
+                async_evaluation=item.get("async_evaluation"),
+                meta=item.get("meta") or None,
+            )
+        )
+    created_raw = data.get("created_at")
+    updated_raw = data.get("updated_at")
+    try:
+        created_at = datetime.fromisoformat(created_raw) if created_raw else datetime.now()
+    except Exception:
+        created_at = datetime.now()
+    try:
+        updated_at = datetime.fromisoformat(updated_raw) if updated_raw else datetime.now()
+    except Exception:
+        updated_at = datetime.now()
+    phase_raw = str(data.get("phase") or InterviewPhase.SELF_INTRO.value)
+    try:
+        phase = InterviewPhase(phase_raw)
+    except Exception:
+        phase = InterviewPhase.SELF_INTRO
+    return InterviewSession(
+        session_id=str(data.get("session_id") or ""),
+        jd=str(data.get("jd") or ""),
+        resume=data.get("resume") or "",
+        resume_url=data.get("resume_url"),
+        pressure_mode=str(data.get("pressure_mode") or "normal"),
+        phase=phase,
+        tech_rag_pool=list(data.get("tech_rag_pool") or []),
+        beh_rag_pool=list(data.get("beh_rag_pool") or []),
+        tech_rag_asked=int(data.get("tech_rag_asked") or 0),
+        tech_project_round=int(data.get("tech_project_round") or 0),
+        beh_rag_asked=int(data.get("beh_rag_asked") or 0),
+        beh_story_round=int(data.get("beh_story_round") or 0),
+        qa_history=qa_history,
+        created_at=created_at,
+        updated_at=updated_at,
+    )
+
+
+def _persist_session(session: InterviewSession) -> None:
+    try:
+        save_session(session.session_id, _serialize_session(session))
+    except Exception:
+        pass
 
 
 def _last_question(session: InterviewSession) -> str:
@@ -104,7 +194,17 @@ def _compact_history(session: InterviewSession, max_chars: int = 8000) -> str:
 
 #根据ID获取会话对象
 def get_session(session_id: str) -> InterviewSession | None:
-    return _sessions.get(session_id)
+    sess = _sessions.get(session_id)
+    if sess:
+        return sess
+    data = load_session(session_id)
+    if not data:
+        return None
+    restored = _deserialize_session(data)
+    if restored.session_id:
+        _sessions[session_id] = restored
+        return restored
+    return None
 
 #调度异步评估任务
 def _schedule_async_eval(
@@ -133,6 +233,8 @@ def _schedule_async_eval(
             qa.async_evaluation = ev
         except Exception as e:
             qa.async_evaluation = {"error": str(e), "suggestions": ""}
+        sess.updated_at = datetime.now()
+        _persist_session(sess)
 
     try:
         bg(_job)
@@ -409,9 +511,11 @@ def submit_answer_and_next_question(
 
         session.phase = InterviewPhase.COMPLETED
         end_msg = "本场模拟面试已结束，感谢你的参与。你可以查看完整评估报告。"
+        _persist_session(session)
         return None, True, end_msg, _response_meta()
 
     session.phase = InterviewPhase.COMPLETED
+    _persist_session(session)
     return None, True, "面试已结束。", {"phase": InterviewPhase.COMPLETED.value}
 
 #获取会话摘要，返回会话的完整信息，包括所有问答历史和评估结果。

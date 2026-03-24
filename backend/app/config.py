@@ -16,6 +16,7 @@ class Settings:
 
     DEEPSEEK_API_KEY: str | None = os.getenv("DEEPSEEK_API_KEY") or None
     DEEPSEEK_MODEL_ID: str = os.getenv("DEEPSEEK_MODEL_ID", "deepseek-chat")
+    POSTGRES_DSN: str | None = os.getenv("POSTGRES_DSN") or None
 
 
 settings = Settings()

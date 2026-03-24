@@ -6,6 +6,7 @@ import hashlib
 from typing import Any
 
 from app.services.evaluator import generate_interview_evaluation_llm
+from app.services.persistence import load_report, save_report
 from app.services.report_markdown import build_interview_report_markdown
 
 _evaluation_cache: dict[str, dict[str, Any]] = {}
@@ -36,6 +37,10 @@ def generate_interview_evaluation(
     cached = _evaluation_cache.get(session_id)
     if cached and cached.get("_qa_fp") == fp:
         return {k: v for k, v in cached.items() if k != "_qa_fp"}
+    persisted = load_report(session_id, fp)
+    if persisted:
+        _evaluation_cache[session_id] = {"_qa_fp": fp, **persisted}
+        return persisted
 
     data = generate_interview_evaluation_llm(
         jd=jd,
@@ -50,4 +55,5 @@ def generate_interview_evaluation(
         "report_markdown": md,
     }
     _evaluation_cache[session_id] = {"_qa_fp": fp, **result}
+    save_report(session_id, fp, result)
     return result
