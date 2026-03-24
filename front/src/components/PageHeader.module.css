@@ -36,7 +36,8 @@
 }
 
 .right {
-  width: 40px;
+  min-width: 40px;
+  max-width: 38%;
   text-align: right;
   font-size: 14px;
   color: var(--accent);

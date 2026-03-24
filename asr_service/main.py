@@ -1,246 +1,119 @@
+"""
+ASR 服务：录音 → 发送 → faster-whisper 转写 → 返回文字
+
+启动：conda activate asr && python run.py
+测试：curl http://localhost:8001/health
+"""
+
 import asyncio
-import time
-import uuid
-from dataclasses import dataclass, field
-from typing import Dict, Optional
+import io
+import wave
+import numpy as np
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, UploadFile, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
-
 
 app = FastAPI()
 
-# 允许前端（Vite 开发服务器、Capacitor）跨域访问
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:5174",
-        "http://127.0.0.1:5174",
-        "capacitor://localhost",
-        "http://localhost",
-    ],
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-
-class EmotionRequest(BaseModel):
-    text: str
-    audio_session_id: str | None = None
-
-
-# NOTE: We keep this lazy-loaded so the server can start even if the model takes time.
-_asr_model = None
-_asr_lock = asyncio.Lock()
-
-
-async def get_asr_model():
-    global _asr_model
-    if _asr_model is not None:
-        return _asr_model
-
-    async with _asr_lock:
-        if _asr_model is not None:
-            return _asr_model
-
-        try:
-            from funasr import AutoModel
-        except Exception as e:  # pragma: no cover
-            raise RuntimeError(f"Failed to import FunASR. Is funasr installed? {e}")
-
-        # A lightweight default ASR model. You can change this later.
-        # When the model is not present locally, FunASR will download it.
-        device = "cpu"  # default to CPU for maximum compatibility on Windows
-        _asr_model = AutoModel(model="paraformer-zh", device=device, disable_update=True)
-        return _asr_model
-
-
+# ── 模型加载 ───────────────────────────────────────────────────
+_model = None
 SAMPLE_RATE = 16000
-SAMPLE_WIDTH_BYTES = 2  # pcm_s16le
-CHANNELS = 1
-
-SESSION_TTL_SECONDS = 10
-CLEANUP_INTERVAL_SECONDS = 2
+_executor = ThreadPoolExecutor(max_workers=1)
 
 
-@dataclass
-class AudioSession:
-    created_at: float = field(default_factory=time.time)
-    updated_at: float = field(default_factory=time.time)
-    chunks: Dict[int, bytes] = field(default_factory=dict)
+def _load_model():
+    """同步加载 faster-whisper 模型（首次下载模型文件）。"""
+    global _model
+    from faster_whisper import WhisperModel
 
-    def touch(self) -> None:
-        self.updated_at = time.time()
-
-    def put_chunk(self, seq: int, data: bytes) -> None:
-        self.chunks[seq] = data
-        self.touch()
-
-    def assemble_contiguous(self) -> bytes:
-        if not self.chunks:
-            return b""
-        out = bytearray()
-        seq = 0
-        while seq in self.chunks:
-            out.extend(self.chunks[seq])
-            seq += 1
-        return bytes(out)
-
-
-_sessions: Dict[str, AudioSession] = {}
-_sessions_lock = asyncio.Lock()
-
-
-async def cleanup_loop() -> None:
-    while True:
-        await asyncio.sleep(CLEANUP_INTERVAL_SECONDS)
-        now = time.time()
-        async with _sessions_lock:
-            expired = [sid for sid, s in _sessions.items() if now - s.updated_at > SESSION_TTL_SECONDS]
-            for sid in expired:
-                _sessions.pop(sid, None)
+    # small 模型比 base 精度高很多，模型约 500MB
+    _model = WhisperModel("small", device="cpu", compute_type="int8")
+    print("[ASR] 模型加载完成: faster-whisper small")
 
 
 @app.on_event("startup")
-async def _startup() -> None:
-    asyncio.create_task(cleanup_loop())
-
-
-def _parse_bool(v: str) -> bool:
-    if isinstance(v, bool):
-        return v
-    if v is None:
-        return False
-    s = str(v).strip().lower()
-    return s in {"1", "true", "t", "yes", "y"}
-
-
-async def _recognize_pcm(pcm_bytes: bytes) -> str:
-    if not pcm_bytes:
-        return ""
-
-    model = await get_asr_model()
-
-    # FunASR supports raw PCM bytes via `input=` in many setups.
-    # If this fails on your machine/model, we can switch to writing a temp wav and passing the path.
-    try:
-        res = model.generate(
-            input=pcm_bytes,
-            data_type="sound",
-            sample_rate=SAMPLE_RATE,
-        )
-    except TypeError:
-        # Compatibility fallback for older FunASR versions
-        res = model.generate(
-            input=pcm_bytes,
-            data_type="sound",
-        )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"ASR inference failed: {e}")
-
-    # Typical returns: list[dict] with 'text'
-    def _normalize_text(t: str) -> str:
-        # FunASR Chinese ASR often returns tokens separated by spaces.
-        # For demo/UX, we remove whitespace.
-        return (t or "").replace(" ", "").strip()
-
-    try:
-        if isinstance(res, list) and res:
-            item = res[0]
-            if isinstance(item, dict) and "text" in item:
-                return _normalize_text(item["text"])
-        if isinstance(res, dict) and "text" in res:
-            return _normalize_text(res["text"])
-    except Exception:
-        pass
-
-    return _normalize_text(str(res))
+async def _startup():
+    print("[ASR] 正在加载模型，请稍候（首次下载约 500MB）...")
+    await asyncio.to_thread(_load_model)
+    print("[ASR] 服务已就绪")
 
 
 @app.get("/health")
 async def health():
+    if _model is None:
+        return {"ok": False, "msg": "模型加载中"}
     return {"ok": True}
 
 
-@app.post("/asr/chunk")
-async def asr_chunk(
-    file: UploadFile = File(...),
-    session_id: Optional[str] = Form(None),
-    seq: int = Form(...),
-    is_last: str = Form("false"),
-):
-    if session_id is None or not str(session_id).strip():
-        session_id = str(uuid.uuid4())
-
-    try:
-        seq_i = int(seq)
-    except Exception:
-        raise HTTPException(status_code=400, detail="seq must be int")
-
-    last = _parse_bool(is_last)
-    data = await file.read()
-
-    async with _sessions_lock:
-        sess = _sessions.get(session_id)
-        if sess is None:
-            sess = AudioSession()
-            _sessions[session_id] = sess
-        sess.put_chunk(seq_i, data)
-        pcm = sess.assemble_contiguous()
-
-    partial_text = await _recognize_pcm(pcm)
-
-    final_text = None
-    if last:
-        final_text = partial_text
-        async with _sessions_lock:
-            _sessions.pop(session_id, None)
-
-    return {
-        "audio_session_id": session_id,
-        "seq": seq_i,
-        "is_last": last,
-        "partial_text": None if last else partial_text,
-        "final_text": final_text,
-    }
-
-
 @app.post("/asr/transcribe")
-async def asr_transcribe(file: UploadFile = File(...)):
+async def transcribe(file: UploadFile = File(...)):
+    """
+    接收音频，返回转写文字。
+    支持 raw pcm_s16le 或 wav，自动识别。
+    """
+    if _model is None:
+        raise HTTPException(status_code=503, detail="模型未加载")
+
     data = await file.read()
-    text = await _recognize_pcm(data)
+    if len(data) == 0:
+        return {"text": ""}
+
+    # 统一转为 float32 归一化音频
+    audio_np = _bytes_to_audio(data)
+
+    # 转为 wav 字节流（给 faster-whisper 用）
+    buf = io.BytesIO()
+    int16 = (np.clip(audio_np, -1, 1) * 32767).astype(np.int16)
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(SAMPLE_RATE)
+        wf.writeframes(int16.tobytes())
+    buf.seek(0)
+
+    # 线程池中推理，不阻塞事件循环
+    loop = asyncio.get_event_loop()
+    text = await loop.run_in_executor(_executor, _transcribe_sync, buf)
     return {"text": text}
 
 
-@app.post("/emotion/analyze")
-async def emotion_analyze(req: EmotionRequest):
-    # Fake emotion analysis for demo integration.
-    # B can pass emotion_label/emotion_confidence to influence question generation.
-    text = (req.text or "").strip()
-    lowered = text.lower()
+def _bytes_to_audio(data: bytes) -> np.ndarray:
+    """自动识别 wav 或 raw pcm，返回 float32 归一化音频。"""
+    # 检测 WAV 文件头（"RIFF....WAVE"）
+    if len(data) >= 12 and data[:4] == b'RIFF' and data[8:12] == b'WAVE':
+        try:
+            with wave.open(io.BytesIO(data), "rb") as wf:
+                if wf.getnchannels() == 1 and wf.getsampwidth() == 2:
+                    frames = wf.readframes(wf.getnframes())
+                    return np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
+        except Exception:
+            pass
+    # 兜底：raw pcm_s16le
+    return np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0
 
-    label = "neutral"
-    confidence = 0.6
 
-    nervous_keywords = ["紧张", "慌", "不会", "不太会", "不知道", "没想好"]
-    confident_keywords = ["可以", "没问题", "擅长", "熟悉", "有经验", "我做过", "能"]
-
-    if any(k in text for k in nervous_keywords):
-        label = "nervous"
-        confidence = 0.82
-    elif any(k in text for k in confident_keywords) or "!" in text or "！" in text:
-        label = "confident"
-        confidence = 0.78
-    elif "?" in text or "？" in text or "not sure" in lowered:
-        label = "uncertain"
-        confidence = 0.72
-
-    return {
-        "audio_session_id": req.audio_session_id,
-        "emotion_label": label,
-        "emotion_confidence": confidence,
-    }
+def _transcribe_sync(buf: io.BytesIO) -> str:
+    """在 ThreadPool 中执行推理。"""
+    try:
+        segments, _ = _model.transcribe(
+            buf,
+            language="zh",
+            beam_size=5,
+            vad_filter=True,
+        )
+        return "".join(seg.text for seg in segments)
+    except Exception as e:
+        print(f"[ASR] 转写异常: {e}")
+        import traceback
+        traceback.print_exc()
+    return ""

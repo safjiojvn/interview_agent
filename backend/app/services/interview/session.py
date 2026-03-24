@@ -59,7 +59,7 @@ class InterviewSession:
         return self.qa_history[-1].answer if self.qa_history else None
 
 
-MAX_QUESTIONS = 5
+MAX_QUESTIONS = 4
 MAX_TECH_FOLLOW_STREAK = 2  # 最多连续按 depth_plan 深挖的技术题轮数
 MAX_BEHAVIOR_FOLLOW_STREAK = 2  # 最多连续按 star_plan 深挖的行为面题轮数
 _sessions: dict[str, InterviewSession] = {}

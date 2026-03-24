@@ -1,67 +1,94 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { ROUTES } from '../config';
+import { getAllJobs, deleteCustomJob } from '../utils/jobStorage';
+import { getResumeByJobId } from '../utils/resumeStorage';
 import styles from './JobManagement.module.css';
-
-// 本地状态模拟，后续可改为接口数据
-const INITIAL_JOBS = [
-  {
-    id: '1',
-    title: '高级前端开发工程师',
-    desc: '负责AI中台前端架构设计与性能优化,需熟练掌握现代框架。',
-    hasResume: true,
-  },
-  {
-    id: '2',
-    title: '产品经理(AI方向)',
-    desc: '定义AI产品功能边界,编写高质量PRD并跟进算法落地。',
-    hasResume: false,
-  },
-  {
-    id: '3',
-    title: 'UI/UX 设计师',
-    desc: '打造极致的B端体验,包括复杂数据可视化和交互链路重构。',
-    hasResume: false,
-  },
-];
 
 export function JobManagement() {
   const navigate = useNavigate();
-  const [jobs, setJobs] = useState(INITIAL_JOBS);
+  const [jobs, setJobs] = useState([]);
+
+  useEffect(() => {
+    setJobs(getAllJobs());
+  }, []);
 
   const handleAdd = () => {
     navigate(ROUTES.EDIT_JOB);
   };
 
   const handleEdit = (id) => {
-    navigate(ROUTES.EDIT_JOB.replace(':id', id));
+    navigate(`/my/jobs/edit/${id}`);
+  };
+
+  const handleDelete = (e, jobId) => {
+    e.stopPropagation();
+    const job = jobs.find(j => j.id === jobId);
+    if (!job) return;
+
+    const isCustom =
+      job.isCustom ||
+      job.id.startsWith('preset_') ||
+      job.id.startsWith('custom_');
+
+    if (!isCustom) return; // 预设岗位不可删除
+
+    if (!window.confirm(`确定删除岗位「${job.name}」吗？`)) return;
+
+    deleteCustomJob(jobId);
+    setJobs(getAllJobs());
+  };
+
+  const canDelete = (job) => {
+    return job.isCustom || job.id.startsWith('custom_') || job.id.startsWith('preset_');
   };
 
   return (
     <div className={styles.page}>
       <PageHeader title="岗位管理" />
       <div className={styles.list}>
-        {jobs.map((job) => (
-          <button
-            key={job.id}
-            type="button"
-            className={styles.card}
-            onClick={() => handleEdit(job.id)}
-          >
-            <div className={styles.cardHead}>
-              <span className={styles.cardTitle}>{job.title}</span>
-              <span className={job.hasResume ? styles.tagDone : styles.tagTodo}>
-                {job.hasResume ? '已上传简历' : '未上传简历'}
-              </span>
-            </div>
-            <p className={styles.cardDesc}>{job.desc}</p>
-          </button>
-        ))}
+        {jobs.map((job) => {
+          const resume = getResumeByJobId(job.id);
+          const hasResume = !!resume;
+          return (
+            <button
+              key={job.id}
+              type="button"
+              className={styles.card}
+              onClick={() => handleEdit(job.id)}
+            >
+              <div className={styles.cardMain}>
+                <div className={styles.cardHead}>
+                  <span className={styles.cardTitle}>{job.name}</span>
+                  <span className={hasResume ? styles.tagDone : styles.tagTodo}>
+                    {hasResume ? '已上传简历' : '未上传简历'}
+                  </span>
+                </div>
+                {job.description && (
+                  <p className={styles.cardDesc}>
+                    {job.description.split('\n').slice(0, 2).join(' ')}
+                  </p>
+                )}
+              </div>
+              {canDelete(job) && (
+                <button
+                  type="button"
+                  className={styles.deleteBtn}
+                  onClick={(e) => handleDelete(e, job.id)}
+                  title="删除岗位"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                    <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" strokeLinecap="round" strokeLinejoin="round"/>
+                  </svg>
+                </button>
+              )}
+            </button>
+          );
+        })}
       </div>
       <button type="button" className={styles.addMore} onClick={handleAdd}>
-        <span className={styles.addIcon}>+</span>
-        添加更多岗位
+        + 添加更多岗位
       </button>
     </div>
   );

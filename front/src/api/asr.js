@@ -1,33 +1,33 @@
 /**
- * ASR 服务接口：分片语音识别
+ * ASR 服务接口：完整语音转写
  * 与独立 ASR 微服务（端口 8001）对接
+ *
+ * 流程：录音 → 停止 → 一次性发送完整音频 → 返回转写文字
  */
 
 import { ASR_BASE_URL } from '../config';
 
 /**
- * 发送一片 PCM 到 ASR
- * @param {string} sessionId - 音频会话 ID（如 UUID）
- * @param {number} seq - 序号，从 0 递增
- * @param {boolean} isLast - 是否最后一片
- * @param {Blob|ArrayBuffer} pcmData - pcm_s16le 原始字节
- * @returns {Promise<{ partial_text?: string, final_text?: string }>}
+ * 发送完整 PCM 到 ASR 做一次性转写
+ * @param {ArrayBuffer} pcmData - pcm_s16le 原始字节
+ * @returns {Promise<{ audio_session_id: string, text: string }>}
  */
-export async function postAsrChunk(sessionId, seq, isLast, pcmData) {
+export async function postAsrTranscribe(pcmData) {
   const form = new FormData();
-  form.append('session_id', sessionId);
-  form.append('seq', String(seq));
-  form.append('is_last', isLast ? 'true' : 'false');
   const blob = pcmData instanceof Blob ? pcmData : new Blob([pcmData]);
-  form.append('file', blob, 'chunk.pcm');
+  form.append('file', blob, 'audio.pcm');
 
-  const res = await fetch(`${ASR_BASE_URL}/asr/chunk`, {
+  console.log('[ASR API] POST to', `${ASR_BASE_URL}/asr/transcribe`, '| size:', blob.size, 'bytes');
+  const res = await fetch(`${ASR_BASE_URL}/asr/transcribe`, {
     method: 'POST',
     body: form,
   });
+  console.log('[ASR API] response status:', res.status);
   if (!res.ok) {
     const text = await res.text();
     throw new Error(text || `ASR ${res.status}`);
   }
-  return res.json();
+  const json = await res.json();
+  console.log('[ASR API] response json:', json);
+  return json;
 }

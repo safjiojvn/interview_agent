@@ -5,149 +5,501 @@
   margin: 0 auto;
 }
 
-.modes {
+.section {
+  margin-bottom: 18px;
+}
+
+.sectionTitle {
+  font-size: 12px;
+  color: var(--text);
+  margin: 0 0 8px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* ── 模式选择 ─────────────────────────────── */
+.modeRow {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  margin-bottom: 24px;
+  gap: 8px;
 }
 
 .modeCard,
-.modeCardActive {
-  padding: 16px;
-  border-radius: 12px;
+.modeActive {
+  padding: 13px 14px;
+  border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--bg);
-  text-align: center;
+  text-align: left;
   cursor: pointer;
-  position: relative;
-  transition: border-color 0.2s, background 0.2s;
+  transition: border-color 0.15s, background 0.15s;
 }
 
-.modeCardActive {
+.modeActive {
   border-color: var(--accent);
   background: var(--accent-bg);
-}
-
-.modeIcon {
-  font-size: 28px;
-  display: block;
-  margin-bottom: 8px;
+  box-shadow: 0 0 0 1px var(--accent);
 }
 
 .modeTitle {
   display: block;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 450;
   color: var(--text-h);
-  margin-bottom: 4px;
+  margin-bottom: 2px;
 }
 
 .modeSub {
+  display: block;
   font-size: 12px;
   color: var(--text);
 }
 
-.check {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  color: var(--accent);
-  font-size: 14px;
+/* ── 岗位选择 ─────────────────────────────── */
+.jobDropdown {
+  position: relative;
 }
 
-.section {
-  margin-bottom: 20px;
-}
-
-.sectionTitle {
-  font-size: 14px;
-  color: var(--text);
-  margin: 0 0 10px;
-  font-weight: 500;
-}
-
-.select {
+.jobSelector {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   padding: 12px 14px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--bg);
-  color: var(--text);
-  font-size: 14px;
   cursor: pointer;
+  transition: border-color 0.15s;
 }
 
-.typeRow {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-
-.typeCard,
-.typeCardActive {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  cursor: pointer;
-  text-align: left;
-  transition: border-color 0.2s, background 0.2s;
-}
-
-.typeCardActive {
+.jobSelector:hover {
   border-color: var(--accent);
-  background: var(--accent-bg);
 }
 
-.typeInfo {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
+.jobName {
+  font-size: 15px;
+  color: var(--text-h);
+  font-weight: 450;
 }
 
-.rowIcon {
-  font-size: 24px;
+.arrow {
+  font-size: 10px;
+  color: var(--text);
   flex-shrink: 0;
 }
 
-.rowTitle {
-  font-weight: 500;
-  color: var(--text-h);
-  font-size: 14px;
-}
-
-.rowSub {
-  font-size: 12px;
-  color: var(--text);
-}
-
-.dropdown {
-  margin-top: 4px;
+/* 下拉菜单：可滚动 */
+.dropdownMenu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: var(--bg);
-  overflow: hidden;
+  box-shadow: var(--shadow);
+  z-index: 100;
+  overflow-y: auto;
+  max-height: 55vh;
 }
 
 .dropdownItem {
-  display: block;
-  width: 100%;
-  padding: 10px 14px;
-  border: none;
-  background: none;
-  font-size: 14px;
-  color: var(--text-h);
-  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
   cursor: pointer;
+  transition: background 0.1s;
+  gap: 8px;
+}
+
+.dropdownItem:last-of-type {
+  border-bottom: none;
 }
 
 .dropdownItem:hover {
   background: var(--code-bg);
 }
 
+.dropdownItemActive {
+  background: var(--accent-bg);
+}
+
+.dropdownItemActive:hover {
+  background: var(--accent-bg);
+}
+
+.dropdownItemInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.dropdownItemName {
+  font-size: 14px;
+  color: var(--text-h);
+}
+
+.resumeInfo {
+  font-size: 12px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dropdownItemRight {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.resumeBtn {
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent);
+  border: 1px solid var(--accent-border);
+  cursor: pointer;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+
+.resumeBtn:hover {
+  background: var(--accent-bg);
+}
+
+.resumeBtnFilled {
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  border: 1px solid var(--accent);
+  cursor: pointer;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+
+.resumeBtnFilled:hover {
+  opacity: 0.85;
+}
+
+.uploadingText {
+  font-size: 12px;
+  color: var(--text);
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+
+.editBtn {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  border-radius: 6px;
+  transition: all 0.15s;
+  padding: 0;
+}
+
+.editBtn:hover {
+  background: var(--code-bg);
+  color: var(--text-h);
+}
+
+.addJobBtn {
+  display: block;
+  width: 100%;
+  padding: 12px 14px;
+  border: none;
+  border-top: 1px solid var(--border);
+  background: transparent;
+  color: var(--accent);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.1s;
+}
+
+.addJobBtn:hover {
+  background: var(--code-bg);
+}
+
+/* ── 面试环节 ─────────────────────────────── */
+.typeRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.typeCard,
+.typeActive {
+  padding: 13px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.typeActive {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.rowTitle {
+  display: block;
+  font-size: 14px;
+  font-weight: 450;
+  color: var(--text-h);
+  margin-bottom: 2px;
+}
+
+.rowSub {
+  display: block;
+  font-size: 12px;
+  color: var(--text);
+}
+
+/* ── 压力模式 ─────────────────────────────── */
+.pressureWrap {
+  position: relative;
+}
+
+.select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text-h);
+  font-size: 15px;
+  font-weight: 450;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+
+.select:hover {
+  border-color: var(--accent);
+}
+
+/* 浮层下拉，不占文档流 */
+.overlayDropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  z-index: 100;
+  overflow: hidden;
+}
+
+.overlayItem {
+  display: block;
+  width: 100%;
+  padding: 11px 14px;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: none;
+  font-size: 14px;
+  color: var(--text-h);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.1s;
+}
+
+.overlayItem:last-child {
+  border-bottom: none;
+}
+
+.overlayItem:hover {
+  background: var(--code-bg);
+}
+
+/* ── CTA ──────────────────────────────────── */
 .cta {
-  margin-top: 32px;
+  margin-top: 24px;
+}
+
+/* ── 底部编辑弹窗（全屏宽度） ─────────────── */
+.sheetOverlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+  z-index: 200;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  animation: fadeIn 0.15s ease;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.sheet {
+  width: 100%;
+  height: 70vh;
+  background: var(--bg);
+  border-radius: 16px 16px 0 0;
+  display: flex;
+  flex-direction: column;
+  animation: slideUp 0.2s ease;
+  overflow: hidden;
+}
+
+@keyframes slideUp {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
+.sheetHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.sheetCancel {
+  border: none;
+  background: none;
+  font-size: 14px;
+  color: var(--text);
+  cursor: pointer;
+  padding: 4px 8px;
+}
+
+.sheetTitle {
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--text-h);
+}
+
+.sheetSave {
+  border: none;
+  background: none;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--accent);
+  cursor: pointer;
+  padding: 4px 8px;
+}
+
+.sheetSave:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.sheetBody {
+  padding: 20px 20px 40px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.sheetField {
+  margin-bottom: 8px;
+}
+
+.sheetLabel {
+  display: block;
+  font-size: 13px;
+  color: var(--text);
+  margin-bottom: 6px;
+  font-weight: 400;
+}
+
+.sheetResumeInfo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  color: var(--accent);
+  font-size: 13px;
+}
+
+.sheetFileName {
+  word-break: break-all;
+}
+
+.sheetUpload,
+.sheetUploadFilled {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 80px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  cursor: pointer;
+  gap: 6px;
+  transition: border-color 0.15s;
+}
+
+.sheetUpload:hover {
+  border-color: var(--accent);
+}
+
+.sheetUploadFilled {
+  border-style: solid;
+  border-color: var(--accent-border);
+}
+
+.sheetUploadText {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.sheetHint {
+  font-size: 12px;
+  color: var(--text);
+  margin: 6px 0 0;
+}
+
+.hidden {
+  position: absolute;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.deleteBtn {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  padding: 10px;
+  border: none;
+  background: transparent;
+  font-size: 13px;
+  color: #c0392b;
+  cursor: pointer;
+  text-align: center;
+  border-radius: 8px;
+  transition: background 0.15s;
+}
+
+.deleteBtn:hover {
+  background: rgba(192, 57, 43, 0.06);
 }

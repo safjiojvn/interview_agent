@@ -1,17 +1,27 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { createSession, nextQuestion } from '../api/interview';
 import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/Button';
-import { useVoiceAsr } from '../hooks/useVoiceAsr';
+import { VirtualInterviewer } from '../components/VirtualInterviewer';
+import useVoiceAsr from '../hooks/useVoiceAsr';
 import { ROUTES } from '../config';
+import { getResumeByJobId } from '../utils/resumeStorage';
 import styles from './Interview.module.css';
 
+const MAX_QUESTIONS = 4;
 const PLACEHOLDER_JD = '后端开发工程师，要求 Python 和分布式系统经验';
 const PLACEHOLDER_RESUME = '';
 
+function formatTime(totalSeconds) {
+  const m = Math.floor(totalSeconds / 60);
+  const s = totalSeconds % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
 export function Interview() {
   const navigate = useNavigate();
+  const videoRef = useRef(null);
   const [step, setStep] = useState('creating');
   const [sessionId, setSessionId] = useState(null);
   const [currentQuestion, setCurrentQuestion] = useState('');
@@ -19,44 +29,198 @@ export function Interview() {
   const [endMessage, setEndMessage] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [autoSpeak, setAutoSpeak] = useState(true);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [ttsError, setTtsError] = useState('');
+  const [cameraError, setCameraError] = useState('');
+  const [recSeconds, setRecSeconds] = useState(0);
+
+  // 从首页读取面试类型
+  const interviewType = sessionStorage.getItem('interview_type') || 'voice';
+  const isVideo = interviewType === 'video';
 
   const {
     start: startVoice,
     stop: stopVoice,
     isRecording,
+    isProcessing,
     partialText,
     finalText,
     error: asrError,
     reset: resetVoice,
   } = useVoiceAsr();
 
+  const displayText = finalText || (isProcessing ? '识别中...' : partialText);
+
+  const stopSpeaking = useCallback(() => {
+    if (!window.speechSynthesis) return;
+    window.speechSynthesis.cancel();
+    setIsSpeaking(false);
+  }, []);
+
+  const speakQuestion = useCallback(
+    (text) => {
+      if (!text) return;
+      if (!window.speechSynthesis || typeof window.SpeechSynthesisUtterance === 'undefined') {
+        setTtsError('当前设备不支持语音播报');
+        return;
+      }
+      setTtsError('');
+      window.speechSynthesis.cancel();
+
+      const doSpeak = (voices) => {
+        const utterance = new window.SpeechSynthesisUtterance(text);
+        const zhVoice = voices?.find((v) => v.lang.includes('zh'));
+        if (zhVoice) utterance.voice = zhVoice;
+        utterance.lang = 'zh-CN';
+        utterance.rate = 1;
+        utterance.pitch = 1;
+        utterance.onstart = () => setIsSpeaking(true);
+        utterance.onend = () => setIsSpeaking(false);
+        utterance.onerror = (e) => {
+          setIsSpeaking(false);
+          if (e.error !== 'canceled') {
+            setTtsError('语音播报失败，请重试');
+          }
+        };
+        window.speechSynthesis.speak(utterance);
+      };
+
+      const trySpeak = () => {
+        const voices = window.speechSynthesis.getVoices();
+        if (voices.length === 0) {
+          const onVoicesChanged = () => {
+            window.speechSynthesis.removeEventListener('voiceschanged', onVoicesChanged);
+            doSpeak(window.speechSynthesis.getVoices());
+          };
+          window.speechSynthesis.addEventListener('voiceschanged', onVoicesChanged);
+          setTimeout(() => {
+            window.speechSynthesis.removeEventListener('voiceschanged', onVoicesChanged);
+            doSpeak([]);
+          }, 2000);
+        } else {
+          doSpeak(voices);
+        }
+      };
+
+      if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+      }
+      trySpeak();
+    },
+    [],
+  );
+
+  // 视频模式：申请摄像头预览（仅视频流，不申请麦克风权限）
   useEffect(() => {
-    createSession({ jd: PLACEHOLDER_JD, resume: PLACEHOLDER_RESUME })
+    if (!isVideo || step !== 'question') return;
+    let stream;
+    setCameraError('');
+    (async () => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setCameraError('当前环境不支持摄像头');
+        return;
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false,
+        });
+        const el = videoRef.current;
+        if (el) {
+          el.srcObject = stream;
+          el.playsInline = true;
+          await el.play().catch(() => {});
+        }
+      } catch (e) {
+        setCameraError(e?.message || '无法打开摄像头，请检查权限');
+      }
+    })();
+    return () => {
+      stream?.getTracks().forEach((t) => t.stop());
+      const el = videoRef.current;
+      if (el) el.srcObject = null;
+    };
+  }, [isVideo, step]);
+
+  // 录音计时器
+  useEffect(() => {
+    if (!isRecording) {
+      setRecSeconds(0);
+      return;
+    }
+    const id = setInterval(() => setRecSeconds((s) => s + 1), 1000);
+    return () => clearInterval(id);
+  }, [isRecording]);
+
+  // 从 sessionStorage 读取面试配置
+  const selectedJob = (() => {
+    try {
+      const raw = sessionStorage.getItem('selected_job');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  })();
+  const pressureMode = sessionStorage.getItem('pressure_mode') || null;
+
+  // 构造 JD 和简历数据
+  const jdText = selectedJob
+    ? `${selectedJob.name}${selectedJob.description ? '：' + selectedJob.description : ''}`
+    : PLACEHOLDER_JD;
+
+  // 读取已上传的简历
+  const resumeData = selectedJob ? getResumeByJobId(selectedJob.id) : null;
+
+  // 构造请求参数并打印调试信息
+  const sessionParams = {
+    jd: jdText,
+    resume: resumeData || PLACEHOLDER_RESUME,
+    pressure_mode: pressureMode,
+  };
+
+  // 避免在每次 render 刷屏，只在关键参数变化时打印
+  useEffect(() => {
+    console.log('[Interview] 简历数据:', resumeData);
+  }, [resumeData]);
+
+  useEffect(() => {
+    console.log('[Interview] 创建会话参数:', sessionParams);
+  }, [jdText, pressureMode, resumeData]);
+
+  useEffect(() => {
+    // 把 jobId 写入 sessionStorage，方便报告页找简历
+    if (selectedJob?.id) {
+      sessionStorage.setItem('interview_job_id', selectedJob.id);
+    }
+
+    createSession(sessionParams)
       .then((res) => {
         setSessionId(res.session_id);
-        setCurrentQuestion(res.first_question || '没接收到问题');
+        const firstQuestion = res.first_question || '没接收到问题';
+        setCurrentQuestion(firstQuestion);
+        speakQuestion(firstQuestion);
         setStep('question');
       })
       .catch((err) => {
         setError(err.message || '创建会话失败，请确认后端已启动');
       });
-  }, []);
+  }, [speakQuestion]);
 
-  const displayText = finalText || partialText;
+  useEffect(() => () => stopSpeaking(), [stopSpeaking]);
 
   const handleAnswerComplete = async () => {
+    console.log('[Interview] handleAnswerComplete, isRecording:', isRecording, 'finalText:', finalText, 'partialText:', partialText);
     let answerText = '';
     if (isRecording) {
       answerText = (await stopVoice() || '').trim();
     } else {
-      // 停止后 ASR 的 final_text 可能还没返回，用当前显示内容（finalText 或 partialText）
       answerText = (finalText || partialText || '').trim();
     }
+    console.log('[Interview] answerText:', answerText);
     if (!sessionId) return;
-    if (!answerText) {
-      setError('请先点击麦克风说话，再点击「回答完毕」');
-      return;
-    }
+    // 允许空回答直接下一题（跳过回答）
+    const finalAnswer = answerText || '（跳过）';
     setSubmitting(true);
     setError('');
     resetVoice();
@@ -69,7 +233,9 @@ export function Interview() {
             navigate(ROUTES.REPORT.replace(':sessionId', sessionId));
           }, 1500);
         } else {
-          setCurrentQuestion(res.next_question || res.question || '');
+          const next = res.next_question || res.question || '';
+          setCurrentQuestion(next);
+          if (autoSpeak) speakQuestion(next);
           setQuestionIndex((i) => i + 1);
         }
       })
@@ -100,43 +266,251 @@ export function Interview() {
     );
   }
 
+  // ── 视频模式布局 ────────────────────────────────────────────────
+  if (isVideo) {
+    return (
+      <div className={styles.pageVideo}>
+        <PageHeader
+          title={`第 ${questionIndex}/${MAX_QUESTIONS} 题`}
+          right={<span className={styles.subTitle}>{isSpeaking ? 'AI 播报中' : '等待中'}</span>}
+        />
+
+        <div className={styles.splitVideo}>
+          {/* 上半：虚拟面试官 */}
+          <section className={styles.aiPanel}>
+            <div className={styles.aiBg} />
+            <div className={styles.aiStatusBadge}>
+              <span className={styles.aiStatusDot} />
+              AI 面试官
+            </div>
+            <div className={styles.aiCharacter}>
+              <VirtualInterviewer speaking={isSpeaking} />
+            </div>
+            <div className={styles.aiCaption}>
+              <p className={styles.aiCaptionText}>{currentQuestion || '…'}</p>
+            </div>
+          </section>
+
+          {/* 下半：摄像头 */}
+          <section className={styles.cameraPanel}>
+            <video ref={videoRef} className={styles.cameraVideo} muted playsInline />
+            {cameraError && (
+              <div className={styles.cameraFallback}>
+                <span>{cameraError}</span>
+              </div>
+            )}
+            {isRecording && (
+              <div className={styles.recBadge}>
+                <span className={styles.recDot} />
+                REC {formatTime(recSeconds)}
+              </div>
+            )}
+            <div className={styles.userTranscript}>
+              {displayText ? (
+                <p className={styles.userTranscriptText}>「{displayText}」</p>
+              ) : (
+                <p className={styles.userTranscriptPlaceholder}>说话内容将实时显示</p>
+              )}
+            </div>
+            <div className={styles.cameraActions}>
+              {/* 录音按钮 */}
+              <button
+                type="button"
+                className={`${styles.voiceFab} ${isRecording ? styles.voiceFabActive : ''}`}
+                onClick={() => {
+                  stopSpeaking();
+                  if (isRecording) {
+                    stopVoice();
+                  } else {
+                    startVoice();
+                  }
+                }}
+                disabled={submitting}
+                aria-pressed={isRecording}
+              >
+                <span className={styles.voiceFabIcon}>
+                  {isRecording ? (
+                    <svg width="32" height="32" viewBox="0 0 38 38" fill="none" aria-hidden="true">
+                      <rect x="5"  y="14" width="5" height="10" rx="2.5" fill="#f472b6">
+                        <animate attributeName="height" values="10;18;10" dur="0.8s" repeatCount="indefinite" begin="0s"    calcMode="spline" keySplines="0.45 0 0.55 1" />
+                        <animate attributeName="y"      values="14;8;14"  dur="0.8s" repeatCount="indefinite" begin="0s"    calcMode="spline" keySplines="0.45 0 0.55 1" />
+                      </rect>
+                      <rect x="16" y="10" width="5" height="18" rx="2.5" fill="#f472b6">
+                        <animate attributeName="height" values="18;8;18"  dur="0.8s" repeatCount="indefinite" begin="0.15s" calcMode="spline" keySplines="0.45 0 0.55 1" />
+                        <animate attributeName="y"      values="10;15;10" dur="0.8s" repeatCount="indefinite" begin="0.15s" calcMode="spline" keySplines="0.45 0 0.55 1" />
+                      </rect>
+                      <rect x="27" y="12" width="5" height="14" rx="2.5" fill="#f472b6">
+                        <animate attributeName="height" values="14;22;14" dur="0.8s" repeatCount="indefinite" begin="0.3s"  calcMode="spline" keySplines="0.45 0 0.55 1" />
+                        <animate attributeName="y"      values="12;8;12"  dur="0.8s" repeatCount="indefinite" begin="0.3s"  calcMode="spline" keySplines="0.45 0 0.55 1" />
+                      </rect>
+                    </svg>
+                  ) : (
+                    <svg width="32" height="32" viewBox="0 0 38 38" fill="none" aria-hidden="true">
+                      <rect x="12" y="5"  width="14" height="22" rx="7" stroke="white" strokeWidth="2.5" fill="none" />
+                      <path d="M19 27 C19 31 14 34 9 34"  stroke="white" strokeWidth="2.5" strokeLinecap="round" fill="none" />
+                      <path d="M19 27 C19 31 24 34 29 34" stroke="white" strokeWidth="2.5" strokeLinecap="round" fill="none" />
+                      <line x1="19" y1="32" x2="19" y2="37" stroke="white" strokeWidth="2.5" strokeLinecap="round" />
+                    </svg>
+                  )}
+                </span>
+                <span className={styles.voiceFabLabel}>
+                  {isRecording ? '结束录音' : '开始说话'}
+                </span>
+              </button>
+              {/* 提交按钮 */}
+              <button
+                type="button"
+                className={styles.doneFab}
+                onClick={handleAnswerComplete}
+                disabled={submitting}
+              >
+                <span className={styles.doneFabInner} />
+                <span className={styles.doneFabLabel}>
+                  {submitting ? '提交中…' : '回答完毕'}
+                </span>
+              </button>
+            </div>
+          </section>
+        </div>
+
+        <div className={styles.videoFooter}>
+          <div className={styles.footerRow}>
+            <button
+              type="button"
+              className={styles.linkBtn}
+              onClick={() => speakQuestion(currentQuestion)}
+              disabled={!currentQuestion}
+            >
+              {isSpeaking ? '播报中…' : '重播题目'}
+            </button>
+            <button
+              type="button"
+              className={styles.linkBtn}
+              onClick={() => {
+                if (autoSpeak) {
+                  stopSpeaking();
+                  setAutoSpeak(false);
+                } else {
+                  setAutoSpeak(true);
+                  speakQuestion(currentQuestion);
+                }
+              }}
+            >
+              {autoSpeak ? '关闭自动播报' : '开启自动播报'}
+            </button>
+          </div>
+          {(error || asrError || ttsError) && (
+            <p className={styles.error}>{error || asrError || ttsError}</p>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // ── 语音模式布局 ────────────────────────────────────────────────
   return (
     <div className={styles.page}>
       <PageHeader
         title={`第 ${questionIndex}/5 题`}
-        right={<span className={styles.subTitle}>通用技术面</span>}
+        right={<span className={styles.subTitle}>语音面试</span>}
       />
       <div className={styles.content}>
         <div className={styles.questionBlock}>
           <p className={styles.questionText}>「{currentQuestion}」</p>
-        </div>
-        <div className={styles.answerArea}>
-          <button
-            type="button"
-            className={`${styles.voiceBtn} ${isRecording ? styles.voiceBtnActive : ''}`}
-            onClick={isRecording ? stopVoice : startVoice}
-            disabled={submitting}
-          >
-            <span className={styles.voiceIcon}>🎤</span>
-            {isRecording ? '点击结束录音' : '点击开始说话'}
-          </button>
-          <div className={styles.transcript}>
-            {displayText ? (
-              <p className={styles.transcriptText}>「{displayText}」</p>
-            ) : (
-              <p className={styles.transcriptPlaceholder}>实时转写将显示在此处</p>
-            )}
+          <div className={styles.questionActions}>
+            <button
+              type="button"
+              className={styles.smallBtn}
+              onClick={() => speakQuestion(currentQuestion)}
+              disabled={!currentQuestion}
+            >
+              {isSpeaking ? '播报中...' : '重播题目'}
+            </button>
+            <button
+              type="button"
+              className={styles.smallBtn}
+              onClick={() => {
+                if (autoSpeak) {
+                  stopSpeaking();
+                  setAutoSpeak(false);
+                } else {
+                  setAutoSpeak(true);
+                  speakQuestion(currentQuestion);
+                }
+              }}
+            >
+              {autoSpeak ? '关闭自动播报' : '开启自动播报'}
+            </button>
           </div>
         </div>
-        {(error || asrError) && (
-          <p className={styles.error}>{error || asrError}</p>
+
+        {/* 录音大按钮 */}
+        <div className={styles.voiceArea}>
+          <button
+            type="button"
+            style={isRecording ? { borderColor: 'var(--accent)', background: 'var(--accent-bg)', animation: 'pulseBtn 1.2s ease-in-out infinite' } : {}}
+            className={styles.voiceBtn}
+            onClick={() => {
+              stopSpeaking();
+              if (isRecording) {
+                stopVoice();
+              } else {
+                startVoice();
+              }
+            }}
+            disabled={submitting}
+            aria-pressed={isRecording}
+          >
+            <span className={styles.voiceIcon}>
+              {isRecording ? (
+                <svg width="38" height="38" viewBox="0 0 38 38" fill="none" aria-hidden="true">
+                  <rect x="5"  y="12" width="6" height="14" rx="3" fill="#4f8ef7">
+                    <animate attributeName="height" values="14;22;14" dur="0.8s" repeatCount="indefinite" begin="0s"    calcMode="spline" keySplines="0.45 0 0.55 1" />
+                    <animate attributeName="y"      values="12;6;12"   dur="0.8s" repeatCount="indefinite" begin="0s"    calcMode="spline" keySplines="0.45 0 0.55 1" />
+                    <animate attributeName="opacity" values="1;1;1"    dur="0.8s" repeatCount="indefinite" begin="0s"    />
+                  </rect>
+                  <rect x="16" y="7" width="6" height="24" rx="3" fill="#4f8ef7">
+                    <animate attributeName="height" values="24;10;24" dur="0.8s" repeatCount="indefinite" begin="0.15s" calcMode="spline" keySplines="0.45 0 0.55 1" />
+                    <animate attributeName="y"      values="7;14;7"   dur="0.8s" repeatCount="indefinite" begin="0.15s" calcMode="spline" keySplines="0.45 0 0.55 1" />
+                    <animate attributeName="opacity" values="1;1;1"    dur="0.8s" repeatCount="indefinite" begin="0.15s" />
+                  </rect>
+                  <rect x="27" y="10" width="6" height="18" rx="3" fill="#4f8ef7">
+                    <animate attributeName="height" values="18;26;18" dur="0.8s" repeatCount="indefinite" begin="0.3s"  calcMode="spline" keySplines="0.45 0 0.55 1" />
+                    <animate attributeName="y"      values="10;6;10"  dur="0.8s" repeatCount="indefinite" begin="0.3s"  calcMode="spline" keySplines="0.45 0 0.55 1" />
+                    <animate attributeName="opacity" values="1;1;1"    dur="0.8s" repeatCount="indefinite" begin="0.3s"  />
+                  </rect>
+                </svg>
+              ) : (
+                <svg width="38" height="38" viewBox="0 0 38 38" fill="none" aria-hidden="true">
+                  <rect x="12" y="5"  width="14" height="22" rx="7" stroke="currentColor" strokeWidth="2.5" fill="none" />
+                  <path d="M19 27 C19 31 14 34 9 34"  stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" fill="none" />
+                  <path d="M19 27 C19 31 24 34 29 34" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" fill="none" />
+                  <line x1="19" y1="32" x2="19" y2="37" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+                </svg>
+              )}
+            </span>
+            <span className={styles.voiceBtnText}>
+              {isRecording ? `录音中 ${formatTime(recSeconds)}` : '点击开始说话'}
+            </span>
+          </button>
+          {isRecording && (
+            <p className={styles.recordingHint}>正在聆听，请说话…</p>
+          )}
+        </div>
+
+        <div className={styles.transcript}>
+          {displayText ? (
+            <p className={styles.transcriptText}>「{displayText}」</p>
+          ) : (
+            <p className={styles.transcriptPlaceholder}>实时转写将显示在此处</p>
+          )}
+        </div>
+
+        {(error || asrError || ttsError) && (
+          <p className={styles.error}>{error || asrError || ttsError}</p>
         )}
-        <Button
-          fullWidth
-          primary
-          onClick={handleAnswerComplete}
-          disabled={submitting}
-        >
+
+        <Button fullWidth primary onClick={handleAnswerComplete} disabled={submitting}>
           {submitting ? '提交中...' : '回答完毕，下一题'}
         </Button>
       </div>

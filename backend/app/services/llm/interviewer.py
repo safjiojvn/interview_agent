@@ -80,9 +80,8 @@ def _init_agent() -> Agent | None:
     load_dotenv()
     api_key = os.getenv("DEEPSEEK_API_KEY")
     if not api_key:
-        raise RuntimeError(
-            "未配置 DEEPSEEK_API_KEY。请在项目根目录创建 .env 文件并填写：DEEPSEEK_API_KEY=你的key（获取：https://platform.deepseek.com/api_keys）"
-        )
+        # 降级：没有 key 时不启用 LLM，但仍允许服务继续运行
+        return None
 
     try:
         from agno.agent import Agent  # type: ignore
@@ -109,9 +108,8 @@ def _init_agent() -> Agent | None:
         )
         return _interview_agent
     except Exception as e:
-        raise RuntimeError(
-            f"DeepSeek Agent 初始化失败（请检查 DEEPSEEK_API_KEY 是否有效、网络是否可访问 api.deepseek.com）: {e}"
-        ) from e
+        # 降级：网络/连接失败时不阻断整体服务，返回 None 走本地兜底
+        return None
 
 
 def get_interview_agent() -> Agent | None:
@@ -121,9 +119,7 @@ def get_interview_agent() -> Agent | None:
 def analyze_position_and_greet(jd: str, resume: str | dict[str, Any] | Any) -> str:
     agent = get_interview_agent()
     if agent is None:
-        raise RuntimeError(
-            "Agent 未初始化，无法生成开场表述。请配置 DEEPSEEK_API_KEY 并确保 Agno 可正常加载。"
-        )
+        return "你好，欢迎参加本次面试。请先做个简短的自我介绍，并重点讲讲与你应聘岗位最匹配的经历。"
 
     resume_text = format_resume_for_prompt(resume)
     prompt = f"""请扮演技术面试官。
@@ -134,8 +130,12 @@ def analyze_position_and_greet(jd: str, resume: str | dict[str, Any] | Any) -> s
 {resume_text}
 
 请根据以上岗位与简历，生成一句简短的开场表述，例如：你好，欢迎参加本次面试，请先做个自我介绍。只输出这一句开场表述，不要其他说明。"""
-    response = agent.run(prompt)
-    return (response.content or "").strip() if response.content else ""
+    try:
+        response = agent.run(prompt)
+        return (response.content or "").strip() if response.content else ""
+    except Exception:
+        # 降级：LLM 连接失败时返回固定开场，避免 create-session 失败
+        return "你好，欢迎参加本次面试。请先做个简短的自我介绍，并重点讲讲与你应聘岗位最匹配的经历。"
 
 
 def render_question_from_draft(draft_question: str, pressure_mode: str | None = None) -> str:

@@ -1,5 +1,7 @@
 """Interview-related API endpoints."""
 
+from typing import Any
+
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from app.schemas.interview import (

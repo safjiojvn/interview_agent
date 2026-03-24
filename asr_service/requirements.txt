@@ -1,5 +1,5 @@
-fastapi
-uvicorn[standard]
-python-multipart
-pydantic
-funasr
+faster-whisper>=1.0
+fastapi>=0.100
+uvicorn[standard]>=0.20
+python-multipart>=0.0.6
+numpy>=1.0

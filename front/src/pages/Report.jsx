@@ -4,6 +4,8 @@ import { PageHeader } from '../components/PageHeader';
 import { ROUTES } from '../config';
 import { getEvaluation } from '../api/interview';
 import { Button } from '../components/Button';
+import { getResumeByJobId } from '../utils/resumeStorage';
+import { openResumeWindow } from '../utils/resumeIdb';
 import styles from './Report.module.css';
 
 export function Report() {
@@ -49,6 +51,16 @@ export function Report() {
   const highlights = data.ability_analysis?.highlights || [summary.total_comment].filter(Boolean);
   const improvements = data.final_summary?.improvement_suggestions || '';
 
+  // 从 sessionStorage 取 jobId，再查简历
+  const jobId = sessionStorage.getItem('interview_job_id');
+  const resumeRecord = jobId ? getResumeByJobId(jobId) : null;
+  const hasResume = !!(resumeRecord?.blobId);
+
+  const handleOpenResume = async () => {
+    if (!resumeRecord?.blobId) return;
+    await openResumeWindow(resumeRecord.blobId);
+  };
+
   return (
     <div className={styles.page}>
       <PageHeader
@@ -59,6 +71,15 @@ export function Report() {
         <div className={styles.heroLabel}>综合得分</div>
         <div className={styles.heroScore}>{score}</div>
         <div className={styles.heroSub}>击败了同岗位 91.5%的候选人</div>
+        {hasResume && (
+          <button
+            type="button"
+            className={styles.resumeLink}
+            onClick={handleOpenResume}
+          >
+            查看简历
+          </button>
+        )}
       </div>
       <section className={styles.section}>
         <h3 className={styles.sectionTitle}>能力维度透视</h3>

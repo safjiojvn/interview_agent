@@ -22,7 +22,7 @@ export function parseResume(file) {
  * @returns {Promise<{ session_id: string, first_question: string, ... }>}
  */
 export function createSession({ jd, resume = '' }) {
-  return post('/api/interview/create-session', { jd, resume });
+  return post('/api/interview/session', { jd, resume });
 }
 
 /**
@@ -31,7 +31,7 @@ export function createSession({ jd, resume = '' }) {
  * @returns {Promise<{ next_question?: string, interview_ended?: boolean, end_message?: string, ... }>}
  */
 export function nextQuestion({ session_id, user_answer }) {
-  return post('/api/interview/next-question', { session_id, user_answer });
+  return post('/api/interview/answer', { session_id, user_answer });
 }
 
 /**
