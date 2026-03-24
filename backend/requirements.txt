@@ -21,3 +21,6 @@ requests>=2.31.0
 
 # 持久化（Postgres）
 psycopg[binary]>=3.1.0
+
+# MySQL 题库检索
+asyncmy>=0.2.9

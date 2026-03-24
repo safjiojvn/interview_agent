@@ -17,7 +17,10 @@ from app.services.behavioral_agent import (
     transition_from_technical,  #技术面试过渡语
 )
 from app.services.llm_provider import LLM_NOT_CONFIGURED_HINT #LLM未配置时的提示信息
-from app.services.mock_rag import retrieve_behavioral_questions, retrieve_technical_questions  # 从RAG检索问题和行为问题
+from app.services.question_repository import (
+    retrieve_behavioral_questions,
+    retrieve_technical_questions,
+)
 from app.services.persistence import load_session, save_session
 from app.services.question_sanitize import normalize_question_text, strip_leading_greeting
 from app.services.technical_agent import (

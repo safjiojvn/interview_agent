@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import api_router
 from app.services.behavioral_agent import get_behavioral_agent
@@ -25,13 +26,21 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="模拟面试 AI Agent API",
-    description="技术面试官与非技术面试官串行；RAG 题为 mock；终局 Markdown 评估报告。",
+    description="技术面试官与非技术面试官串行；RAG 题从数据库检索；终局 Markdown 评估报告。",
     version="2.0.0",
     lifespan=lifespan,
 )
 
 app.include_router(api_router)
 
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # 开发环境允许所有来源，生产环境需要指定具体前端地址
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 @app.get("/")
 def root():
