@@ -2,6 +2,7 @@
 
 from app.schemas.interview.evaluation import (
     AbilityAnalysis,
+    DimensionCommentary,
     FinalSummary,
     InterviewEvaluationResponse,
     InterviewReplayItem,
@@ -44,6 +45,7 @@ __all__ = [
     "AbilityAnalysis",
     "InterviewReplayItem",
     "FinalSummary",
+    "DimensionCommentary",
     "InterviewEvaluationResponse",
 ]
 

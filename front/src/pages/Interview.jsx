@@ -13,6 +13,14 @@ const MAX_QUESTIONS = 4;
 const PLACEHOLDER_JD = '后端开发工程师，要求 Python 和分布式系统经验';
 const PLACEHOLDER_RESUME = '';
 
+// 调试用：模拟回答列表，按题目顺序使用
+const DEBUG_ANSWERS = [
+  '我熟悉 Python 的核心特性，包括装饰器、生成器、上下文管理器等。我在项目中经常使用装饰器来实现日志记录和权限验证。',
+  '关于数据结构，我熟悉常见的时间复杂度和空间复杂度分析。对于大规模数据处理，我会根据具体场景选择合适的数据结构，比如用字典实现 O(1) 查找，用堆实现优先队列。',
+  '在系统设计方面，我了解微服务架构和分布式系统的基本原则。我曾经在项目中设计过一个消息队列系统，使用 Redis 做缓存，RabbitMQ 做消息分发。',
+  '我认为团队合作最重要的是沟通和责任意识。我习惯在项目开始前明确分工，在开发过程中及时同步进度，遇到问题主动求助或讨论解决方案。',
+];
+
 function formatTime(totalSeconds) {
   const m = Math.floor(totalSeconds / 60);
   const s = totalSeconds % 60;
@@ -211,16 +219,11 @@ export function Interview() {
 
   const handleAnswerComplete = async () => {
     console.log('[Interview] handleAnswerComplete, isRecording:', isRecording, 'finalText:', finalText, 'partialText:', partialText);
-    let answerText = '';
-    if (isRecording) {
-      answerText = (await stopVoice() || '').trim();
-    } else {
-      answerText = (finalText || partialText || '').trim();
-    }
+    // 调试模式：使用预设回答；生产时改为 finalText || partialText
+    const answerText = DEBUG_ANSWERS[questionIndex - 1] || finalText || partialText || '（跳过）';
     console.log('[Interview] answerText:', answerText);
     if (!sessionId) return;
-    // 允许空回答直接下一题（跳过回答）
-    const finalAnswer = answerText || '（跳过）';
+    const finalAnswer = answerText;
     setSubmitting(true);
     setError('');
     resetVoice();

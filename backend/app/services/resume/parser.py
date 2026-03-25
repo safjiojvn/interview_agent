@@ -54,20 +54,52 @@ def _init_resume_agent() -> Agent | None:
         return None
 
 
+def _extract_text_with_pdfplumber(file_content: bytes) -> str:
+    """使用 pdfplumber 提取 PDF 文本（可能因字体不完整而失败）。"""
+    text_parts: list[str] = []
+    with pdfplumber.open(io.BytesIO(file_content)) as pdf:
+        for page in pdf.pages:
+            page_text = page.extract_text()
+            if page_text:
+                text_parts.append(page_text)
+    return "\n\n".join(text_parts)
+
+
+def _extract_text_with_pypdf(file_content: bytes) -> str:
+    """使用 PyPDF2/pypdf 作为 pdfplumber 的备选提取器。"""
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        try:
+            from PyPDF2 import PdfReader
+        except ImportError:
+            raise RuntimeError("PDF 解析失败且缺少备选引擎（pypdf）。请安装：pip install pypdf")
+
+    text_parts: list[str] = []
+    reader = PdfReader(io.BytesIO(file_content))
+    for page in reader.pages:
+        page_text = page.extract_text()
+        if page_text:
+            text_parts.append(page_text)
+    return "\n\n".join(text_parts)
+
+
 def parse_pdf(file_content: bytes) -> str:
     if not _PDF_AVAILABLE:
         raise RuntimeError("PDF 解析功能不可用。请安装 pdfplumber: pip install pdfplumber")
 
     try:
-        text_parts: list[str] = []
-        with pdfplumber.open(io.BytesIO(file_content)) as pdf:
-            for page in pdf.pages:
-                page_text = page.extract_text()
-                if page_text:
-                    text_parts.append(page_text)
-        return "\n\n".join(text_parts)
-    except Exception as e:
-        raise RuntimeError(f"PDF 解析失败: {str(e)}") from e
+        return _extract_text_with_pdfplumber(file_content)
+    except Exception as pdfplumber_error:
+        err_msg = str(pdfplumber_error)
+        if "FontBBox" in err_msg or "cannot be parsed as" in err_msg:
+            try:
+                return _extract_text_with_pypdf(file_content)
+            except Exception as pypdf_error:
+                raise RuntimeError(
+                    f"PDF 字体信息损坏（{err_msg}），备选解析也失败：{pypdf_error}"
+                ) from pdfplumber_error
+        raise RuntimeError(f"PDF 解析失败: {err_msg}") from pdfplumber_error
 
 
 def extract_text_from_file(file_content: bytes, file_type: str) -> str:

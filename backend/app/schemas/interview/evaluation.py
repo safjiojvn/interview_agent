@@ -36,6 +36,13 @@ class AbilityAnalysis(BaseModel):
     )
 
 
+class DimensionCommentary(BaseModel):
+    """能力维度总评"""
+
+    technical_overview: str = Field(..., description="技术能力总体评价")
+    non_technical_overview: str = Field(..., description="非技术能力总体评价")
+
+
 class InterviewReplayItem(BaseModel):
     """面试复盘单条：问题、出题思路、回答摘要、本题得分、优化建议"""
 
@@ -44,6 +51,8 @@ class InterviewReplayItem(BaseModel):
     answer_summary: str = Field(..., description="用户回答摘要")
     score: float = Field(..., ge=0.0, le=100.0, description="本题得分")
     improvement_suggestion: str = Field(..., description="优化建议")
+    evaluation: str = Field(default="", description="本题详细评价")
+    optimization_note: str = Field(default="", description="优化备注")
 
 
 class FinalSummary(BaseModel):
@@ -65,4 +74,8 @@ class InterviewEvaluationResponse(BaseModel):
         ..., description="面试复盘：每道题的问题、出题思路、回答摘要、得分、优化建议"
     )
     final_summary: FinalSummary = Field(..., description="总点评与个人提升建议")
+    dimension_commentary: DimensionCommentary = Field(..., description="能力维度总评")
+    report_markdown: str = Field(default="", description="Markdown 格式的完整报告，可供下载")
+    jd: str = Field(default="", description="岗位描述")
+    resume_url: str = Field(default="", description="简历 URL")
 

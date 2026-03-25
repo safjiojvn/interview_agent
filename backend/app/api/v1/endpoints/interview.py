@@ -1,8 +1,7 @@
-"""Interview-related API endpoints."""
-
 from typing import Any
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi.responses import PlainTextResponse
 
 from app.schemas.interview import (
     CreateSessionRequest,
@@ -192,3 +191,55 @@ async def post_parse_resume(file: UploadFile = File(...)) -> ParseResumeResponse
         raise HTTPException(status_code=500, detail=f"简历解析失败: {str(e)}") from e
 
 
+@router.get(
+    "/session/{session_id}/report.md",
+    response_class=PlainTextResponse,
+    summary="下载 Markdown 格式的面试报告",
+    description="返回 Markdown 格式的完整面试评估报告，可直接下载为 .md 文件。",
+)
+def get_session_report_md(session_id: str) -> PlainTextResponse:
+    """返回 Markdown 格式的报告，供前端下载。"""
+    session = get_session(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail=f"会话不存在: {session_id}")
+
+    qa_list = [(qa.question, qa.answer) for qa in session.qa_history]
+    answered = [x for x in qa_list if x[1]]
+    if not answered:
+        raise HTTPException(status_code=400, detail="没有已回答的问题，无法生成报告。")
+
+    resume_input = session.resume
+    if hasattr(resume_input, "model_dump"):
+        resume_input = resume_input.model_dump()
+    elif hasattr(resume_input, "dict"):
+        resume_input = resume_input.dict()
+
+    qa_with_meta: list[dict[str, Any]] = []
+    for qa in session.qa_history:
+        qa_with_meta.append({
+            "question": qa.question,
+            "answer": qa.answer,
+            "meta": qa.meta or {},
+        })
+
+    try:
+        result = generate_interview_evaluation(
+            session_id=session_id,
+            jd=session.jd,
+            resume=resume_input,
+            qa_items=qa_with_meta,
+        )
+        md_content = result.get("report_markdown") or "# 暂无报告内容\n"
+        return PlainTextResponse(
+            content=md_content,
+            media_type="text/markdown; charset=utf-8",
+            headers={
+                "Content-Disposition": f"attachment; filename*=UTF-8''interview_report_{session_id}.md"
+            },
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"生成报告失败: {str(e)}") from e

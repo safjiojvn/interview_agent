@@ -77,6 +77,55 @@
   text-align: center;
 }
 
+.radarWrapper {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 10px 0;
+}
+
+.radarTitle {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-h);
+  margin-bottom: 8px;
+}
+
+.radarSvg {
+  display: block;
+}
+
+.radarLabels {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 300px;
+  height: 300px;
+  pointer-events: none;
+}
+
+.radarLabel {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.radarLabelText {
+  font-size: 11px;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.radarLabelScore {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-h);
+}
+
 .highlight {
   padding: 12px 14px;
   background: rgba(34, 197, 94, 0.1);
@@ -101,4 +150,242 @@
 
 .cta {
   margin-top: 24px;
+}
+
+.commentary {
+  font-size: 14px;
+  color: var(--text);
+  line-height: 1.7;
+  margin: 0 0 12px;
+  padding: 12px;
+  background: var(--code-bg);
+  border-radius: 8px;
+}
+
+.abilityList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.abilityItem {
+  display: flex;
+  gap: 8px;
+  font-size: 14px;
+  padding: 8px 12px;
+  background: rgba(99, 102, 241, 0.05);
+  border-radius: 6px;
+}
+
+.abilityKey {
+  font-weight: 600;
+  color: var(--text-h);
+  min-width: 100px;
+}
+
+.abilityValue {
+  color: var(--text);
+  flex: 1;
+}
+
+.replayList {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.replayItem {
+  padding: 14px;
+  background: var(--code-bg);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.replayQuestion,
+.replayAnswer,
+.replayScore,
+.replaySuggestion {
+  display: flex;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.replayLabel {
+  font-weight: 600;
+  color: var(--text-h);
+  min-width: 60px;
+}
+
+.replayQuestion {
+  color: var(--text-h);
+  font-weight: 500;
+}
+
+.replayAnswer {
+  color: var(--text);
+}
+
+.scoreValue {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.replaySuggestion {
+  color: var(--text);
+  font-size: 13px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(150, 150, 150, 0.2);
+}
+
+.summaryText,
+.suggestionsText {
+  font-size: 14px;
+  color: var(--text);
+  line-height: 1.7;
+  margin: 0;
+  padding: 12px;
+  background: rgba(34, 197, 94, 0.08);
+  border-radius: 8px;
+}
+
+.suggestionsText {
+  background: rgba(99, 102, 241, 0.08);
+}
+
+.jdText {
+  font-size: 13px;
+  color: var(--text);
+  line-height: 1.6;
+  margin: 0;
+  padding: 12px;
+  background: var(--code-bg);
+  border-radius: 8px;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+/* 简历预览模态框 */
+.modalOverlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(4px);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  animation: fadeIn 0.2s ease;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.modalContent {
+  background: #fff;
+  border-radius: 12px;
+  width: 100%;
+  max-width: 600px;
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+  animation: slideUp 0.25s ease;
+}
+
+@keyframes slideUp {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.modalHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.1);
+  background: #fafafa;
+}
+
+.modalTitle {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-h);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: calc(100% - 40px);
+}
+
+.modalClose {
+  width: 28px;
+  height: 28px;
+  border: none;
+  background: rgba(0, 0, 0, 0.06);
+  border-radius: 50%;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s;
+}
+
+.modalClose:hover {
+  background: rgba(0, 0, 0, 0.12);
+}
+
+.modalBody {
+  flex: 1;
+  overflow: hidden;
+  display: flex;
+}
+
+.resumeIframe {
+  width: 100%;
+  height: 70vh;
+  min-height: 400px;
+  border: none;
+  background: #f5f5f5;
+}
+
+/* 深色模式适配 */
+:global(.dark) .modalContent {
+  background: #1e1e1e;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+}
+
+:global(.dark) .modalHeader {
+  background: #252525;
+  border-bottom-color: rgba(255, 255, 255, 0.1);
+}
+
+:global(.dark) .modalClose {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ccc;
+}
+
+:global(.dark) .modalClose:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+:global(.dark) .resumeIframe {
+  background: #1a1a1a;
 }

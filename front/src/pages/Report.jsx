@@ -2,11 +2,146 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { ROUTES } from '../config';
-import { getEvaluation } from '../api/interview';
+import { getEvaluation, downloadReportMarkdown } from '../api/interview';
 import { Button } from '../components/Button';
-import { getResumeByJobId } from '../utils/resumeStorage';
-import { openResumeWindow } from '../utils/resumeIdb';
+import { getResumeByJobId, getResumeBlob } from '../utils/resumeIdb';
 import styles from './Report.module.css';
+
+const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
+
+function RadarChart({ data, title, color = '#6366f1', size = 200 }) {
+  if (!data || Object.keys(data).length === 0) {
+    return <div className={styles.radarPlaceholder}>暂无数据</div>;
+  }
+
+  const labels = Object.keys(data);
+  const values = Object.values(data);
+  const n = labels.length;
+  const center = size / 2;
+  const maxRadius = (size / 2) - 30;
+  const step = (2 * Math.PI) / n;
+  const startAngle = -Math.PI / 2;
+
+  const getPoint = (value, index, radius = maxRadius) => {
+    const angle = startAngle + index * step;
+    const r = (value / 10) * radius;
+    return {
+      x: center + r * Math.cos(angle),
+      y: center + r * Math.sin(angle),
+    };
+  };
+
+  const getLabelPoint = (index) => {
+    const angle = startAngle + index * step;
+    const r = maxRadius + 20;
+    return {
+      x: center + r * Math.cos(angle),
+      y: center + r * Math.sin(angle),
+    };
+  };
+
+  const getPolygonPoints = () => {
+    return values.map((v, i) => {
+      const p = getPoint(v, i);
+      return `${p.x},${p.y}`;
+    }).join(' ');
+  };
+
+  const gridLevels = [0.2, 0.4, 0.6, 0.8, 1];
+
+  return (
+    <div className={styles.radarWrapper}>
+      <div className={styles.radarTitle}>{title}</div>
+      <svg width={size} height={size} className={styles.radarSvg}>
+        {gridLevels.map((level, i) => {
+          const gridPoints = labels.map((_, j) => {
+            const p = getPoint(10, j, maxRadius * level);
+            return `${p.x},${p.y}`;
+          }).join(' ');
+          return (
+            <polygon
+              key={i}
+              points={gridPoints}
+              fill="none"
+              stroke="rgba(150,150,150,0.2)"
+              strokeWidth="1"
+            />
+          );
+        })}
+
+        {labels.map((_, i) => {
+          const p1 = getPoint(10, i);
+          return (
+            <line
+              key={i}
+              x1={center}
+              y1={center}
+              x2={p1.x}
+              y2={p1.y}
+              stroke="rgba(150,150,150,0.2)"
+              strokeWidth="1"
+            />
+          );
+        })}
+
+        <polygon
+          points={getPolygonPoints()}
+          fill={color}
+          fillOpacity="0.3"
+          stroke={color}
+          strokeWidth="2"
+        />
+
+        {values.map((v, i) => {
+          const p = getPoint(v, i);
+          return (
+            <circle
+              key={i}
+              cx={p.x}
+              cy={p.y}
+              r="4"
+              fill={color}
+            />
+          );
+        })}
+      </svg>
+
+      <div className={styles.radarLabels}>
+        {labels.map((label, i) => {
+          const p = getLabelPoint(i);
+          const labelText = {
+            language_core: '语言核心',
+            data_structure_algorithm: '数据结构算法',
+            system_design: '系统设计',
+            network_concurrency: '网络并发',
+            engineering_tools: '工程工具',
+            self_awareness: '自我认知',
+            learning_ability: '学习能力',
+            project_retrospective: '项目复盘',
+            teamwork: '团队协作',
+            stress_resistance: '抗压能力',
+          }[label] || label;
+
+          const labelValue = values[i];
+          return (
+            <div
+              key={i}
+              className={styles.radarLabel}
+              style={{
+                left: p.x,
+                top: p.y,
+                transform: 'translate(-50%, -50%)',
+              }}
+            >
+              <span className={styles.radarLabelText}>{labelText}</span>
+              <span className={styles.radarLabelScore}>{labelValue}</span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 export function Report() {
   const { sessionId } = useParams();
@@ -14,6 +149,10 @@ export function Report() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [resumeModal, setResumeModal] = useState({ open: false, url: null, name: '' });
+  const [resumeRecord, setResumeRecord] = useState(null);
+
+  const jobId = sessionStorage.getItem('interview_job_id');
 
   useEffect(() => {
     if (!sessionId) return;
@@ -22,6 +161,45 @@ export function Report() {
       .catch((err) => setError(err.message || '获取报告失败'))
       .finally(() => setLoading(false));
   }, [sessionId]);
+
+  useEffect(() => {
+    if (!jobId) return;
+    getResumeByJobId(jobId).then((record) => {
+      setResumeRecord(record);
+    });
+  }, [jobId]);
+
+  useEffect(() => {
+    return () => {
+      if (resumeModal.url) {
+        URL.revokeObjectURL(resumeModal.url);
+      }
+    };
+  }, [resumeModal.url]);
+
+  const handleDownloadMarkdown = () => {
+    if (!sessionId) return;
+    downloadReportMarkdown(sessionId);
+  };
+
+  const handleOpenResume = async () => {
+    if (!resumeRecord?.blobId) return;
+
+    const blob = await getResumeBlob(resumeRecord.blobId);
+    if (!blob) {
+      alert('简历文件未找到，请重新上传。');
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    setResumeModal({ open: true, url, name: resumeRecord.fileName || '简历' });
+  };
+
+  const handleCloseResumeModal = () => {
+    if (resumeModal.url) {
+      URL.revokeObjectURL(resumeModal.url);
+    }
+    setResumeModal({ open: false, url: null, name: '' });
+  };
 
   if (loading) {
     return (
@@ -47,30 +225,32 @@ export function Report() {
   }
 
   const score = data.overall_score ?? 0;
-  const summary = data.final_summary || {};
-  const highlights = data.ability_analysis?.highlights || [summary.total_comment].filter(Boolean);
-  const improvements = data.final_summary?.improvement_suggestions || '';
+  const technicalRadar = data.technical_radar || {};
+  const nonTechnicalRadar = data.non_technical_radar || {};
+  const abilityAnalysis = data.ability_analysis || {};
+  const dimensionCommentary = data.dimension_commentary || {};
+  const interviewReplay = data.interview_replay || [];
+  const finalSummary = data.final_summary || {};
 
-  // 从 sessionStorage 取 jobId，再查简历
-  const jobId = sessionStorage.getItem('interview_job_id');
-  const resumeRecord = jobId ? getResumeByJobId(jobId) : null;
   const hasResume = !!(resumeRecord?.blobId);
-
-  const handleOpenResume = async () => {
-    if (!resumeRecord?.blobId) return;
-    await openResumeWindow(resumeRecord.blobId);
-  };
 
   return (
     <div className={styles.page}>
       <PageHeader
         title="测评综合报告"
-        right={<button type="button">分享</button>}
+        right={
+          data.report_markdown && (
+            <button type="button" onClick={handleDownloadMarkdown}>
+              下载报告
+            </button>
+          )
+        }
       />
+
       <div className={styles.hero}>
         <div className={styles.heroLabel}>综合得分</div>
         <div className={styles.heroScore}>{score}</div>
-        <div className={styles.heroSub}>击败了同岗位 91.5%的候选人</div>
+        <div className={styles.heroSub}>满分 100 分</div>
         {hasResume && (
           <button
             type="button"
@@ -81,37 +261,132 @@ export function Report() {
           </button>
         )}
       </div>
+
       <section className={styles.section}>
-        <h3 className={styles.sectionTitle}>能力维度透视</h3>
-        <div className={styles.radarPlaceholder}>
-          雷达图（technical_radar / non_technical_radar）
-        </div>
+        <h3 className={styles.sectionTitle}>技术能力雷达</h3>
+        <RadarChart data={technicalRadar} title="" color="#6366f1" size={260} />
       </section>
+
       <section className={styles.section}>
-        <h3 className={styles.sectionTitle}>亮点表现</h3>
-        {highlights.length ? (
-          highlights.map((text, i) => (
-            <div key={i} className={styles.highlight}>
-              ✦ {typeof text === 'string' ? text : text.text || ''}
+        <h3 className={styles.sectionTitle}>非技术能力雷达</h3>
+        <RadarChart data={nonTechnicalRadar} title="" color="#22c55e" size={260} />
+      </section>
+
+      {dimensionCommentary.technical_overview && (
+        <section className={styles.section}>
+          <h3 className={styles.sectionTitle}>技术能力分析</h3>
+          <p className={styles.commentary}>{dimensionCommentary.technical_overview}</p>
+          {abilityAnalysis.technical && Object.keys(abilityAnalysis.technical).length > 0 && (
+            <div className={styles.abilityList}>
+              {Object.entries(abilityAnalysis.technical).map(([key, value]) => (
+                <div key={key} className={styles.abilityItem}>
+                  <span className={styles.abilityKey}>{key}:</span>
+                  <span className={styles.abilityValue}>{value}</span>
+                </div>
+              ))}
             </div>
-          ))
-        ) : (
-          <p className={styles.empty}>暂无</p>
-        )}
-      </section>
-      <section className={styles.section}>
-        <h3 className={styles.sectionTitle}>待改建议</h3>
-        {improvements ? (
-          <p className={styles.improve}>{improvements}</p>
-        ) : (
-          <p className={styles.empty}>暂无</p>
-        )}
-      </section>
+          )}
+        </section>
+      )}
+
+      {dimensionCommentary.non_technical_overview && (
+        <section className={styles.section}>
+          <h3 className={styles.sectionTitle}>非技术能力分析</h3>
+          <p className={styles.commentary}>{dimensionCommentary.non_technical_overview}</p>
+          {abilityAnalysis.non_technical && Object.keys(abilityAnalysis.non_technical).length > 0 && (
+            <div className={styles.abilityList}>
+              {Object.entries(abilityAnalysis.non_technical).map(([key, value]) => (
+                <div key={key} className={styles.abilityItem}>
+                  <span className={styles.abilityKey}>{key}:</span>
+                  <span className={styles.abilityValue}>{value}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {interviewReplay.length > 0 && (
+        <section className={styles.section}>
+          <h3 className={styles.sectionTitle}>面试问答复盘</h3>
+          <div className={styles.replayList}>
+            {interviewReplay.map((item, index) => (
+              <div key={index} className={styles.replayItem}>
+                <div className={styles.replayQuestion}>
+                  <span className={styles.replayLabel}>Q{index + 1}:</span>
+                  <span>{item.question}</span>
+                </div>
+                <div className={styles.replayAnswer}>
+                  <span className={styles.replayLabel}>回答:</span>
+                  <span>{item.answer_summary}</span>
+                </div>
+                <div className={styles.replayScore}>
+                  <span className={styles.replayLabel}>得分:</span>
+                  <span className={styles.scoreValue}>{item.score ?? '-'}</span>
+                </div>
+                {item.improvement_suggestion && (
+                  <div className={styles.replaySuggestion}>
+                    <span className={styles.replayLabel}>改进建议:</span>
+                    <span>{item.improvement_suggestion}</span>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {finalSummary.total_comment && (
+        <section className={styles.section}>
+          <h3 className={styles.sectionTitle}>综合评语</h3>
+          <p className={styles.summaryText}>{finalSummary.total_comment}</p>
+        </section>
+      )}
+
+      {finalSummary.comprehensive_suggestions && (
+        <section className={styles.section}>
+          <h3 className={styles.sectionTitle}>综合建议</h3>
+          <p className={styles.suggestionsText}>{finalSummary.comprehensive_suggestions}</p>
+        </section>
+      )}
+
+      {data.jd && (
+        <section className={styles.section}>
+          <h3 className={styles.sectionTitle}>岗位信息</h3>
+          <p className={styles.jdText}>{data.jd}</p>
+        </section>
+      )}
+
       <div className={styles.cta}>
         <Button fullWidth primary onClick={() => navigate(ROUTES.HOME)}>
           再练一次
         </Button>
       </div>
+
+      {/* 简历预览模态框 */}
+      {resumeModal.open && (
+        <div className={styles.modalOverlay} onClick={handleCloseResumeModal}>
+          <div className={styles.modalContent} onClick={(e) => e.stopPropagation()}>
+            <div className={styles.modalHeader}>
+              <span className={styles.modalTitle}>{resumeModal.name}</span>
+              <button
+                type="button"
+                className={styles.modalClose}
+                onClick={handleCloseResumeModal}
+              >
+                ×
+              </button>
+            </div>
+            <div className={styles.modalBody}>
+              <iframe
+                src={resumeModal.url}
+                className={styles.resumeIframe}
+                title={resumeModal.name}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -4,6 +4,7 @@
  */
 
 import { post, get } from './client';
+import { API_BASE_URL } from '../config';
 
 /**
  * 上传简历 PDF，解析为结构化 JSON
@@ -47,3 +48,15 @@ export function getSession(sessionId) {
 export function getEvaluation(sessionId) {
   return get(`/api/interview/session/${sessionId}/evaluation`);
 }
+
+/**
+ * 下载 Markdown 格式的面试报告文件
+ */
+export function downloadReportMarkdown(sessionId) {
+  const url = `${API_BASE_URL}/api/interview/session/${sessionId}/report.md`;
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `面试报告_${sessionId}.md`;
+  a.click();
+}
+

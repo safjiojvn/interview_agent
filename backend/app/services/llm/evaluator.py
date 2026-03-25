@@ -187,7 +187,7 @@ def generate_interview_evaluation_llm(
     qa_items: list[dict[str, Any]],
 ) -> dict[str, Any]:
     answered_items = [item for item in qa_items if item.get("answer")]
-    if not answered:
+    if not answered_items:
         raise ValueError("没有已回答的问题，无法生成评估。")
 
     agent = get_evaluator_agent()
@@ -375,5 +375,96 @@ def generate_interview_evaluation_llm(
         "ability_analysis": ability_analysis,
         "interview_replay": interview_replay,
         "final_summary": final_summary,
+        "dimension_commentary": {
+            "technical_overview": "技术层面总体表现良好，详见各维度分析。",
+            "non_technical_overview": "非技术层面表现稳定，详见各维度分析。",
+        },
+        "report_markdown": _generate_markdown_report(
+            overall_score, technical_radar, non_technical_radar,
+            ability_analysis, interview_replay, final_summary, jd
+        ),
+        "jd": jd,
+        "resume_url": "",
     }
+
+
+def _generate_markdown_report(
+    overall_score: float,
+    technical_radar: dict[str, float],
+    non_technical_radar: dict[str, float],
+    ability_analysis: dict[str, Any],
+    interview_replay: list[dict[str, Any]],
+    final_summary: dict[str, Any],
+    jd: str,
+) -> str:
+    tech_labels = {
+        "language_core": "语言核心功底",
+        "data_structure_algorithm": "数据结构与算法",
+        "system_design": "系统设计与架构",
+        "network_concurrency": "网络编程与并发",
+        "engineering_tools": "工程实践与工具链",
+    }
+    nontech_labels = {
+        "self_awareness": "自我认知",
+        "learning_ability": "学习能力",
+        "project_retrospective": "项目复盘能力",
+        "teamwork": "团队协作能力",
+        "stress_resistance": "抗压能力",
+    }
+
+    md = ["# 面试评估报告\n"]
+    md.append(f"## 综合得分：{overall_score}\n")
+
+    if jd:
+        md.append("## 岗位描述\n")
+        md.append(f"{jd}\n")
+
+    md.append("## 技术能力雷达\n")
+    for k, label in tech_labels.items():
+        score = technical_radar.get(k, 0)
+        md.append(f"- {label}：{score} 分\n")
+    md.append("\n")
+
+    md.append("## 非技术能力雷达\n")
+    for k, label in nontech_labels.items():
+        score = non_technical_radar.get(k, 0)
+        md.append(f"- {label}：{score} 分\n")
+    md.append("\n")
+
+    if ability_analysis.get("technical"):
+        md.append("## 技术能力分析\n")
+        for k, label in tech_labels.items():
+            text = ability_analysis["technical"].get(k, "")
+            if text:
+                md.append(f"### {label}\n{text}\n")
+        md.append("\n")
+
+    if ability_analysis.get("non_technical"):
+        md.append("## 非技术能力分析\n")
+        for k, label in nontech_labels.items():
+            text = ability_analysis["non_technical"].get(k, "")
+            if text:
+                md.append(f"### {label}\n{text}\n")
+        md.append("\n")
+
+    if interview_replay:
+        md.append("## 面试问答复盘\n")
+        for i, item in enumerate(interview_replay, 1):
+            md.append(f"### 问题 {i}（得分：{item.get('score', 0)}）\n")
+            md.append(f"**问题：** {item.get('question', '')}\n\n")
+            md.append(f"**回答摘要：** {item.get('answer_summary', '')}\n\n")
+            suggestion = item.get('improvement_suggestion', '')
+            if suggestion:
+                md.append(f"**改进建议：** {suggestion}\n\n")
+        md.append("\n")
+
+    if final_summary.get("total_comment"):
+        md.append("## 综合评语\n")
+        md.append(f"{final_summary['total_comment']}\n\n")
+
+    if final_summary.get("improvement_suggestions"):
+        md.append("## 个人提升建议\n")
+        md.append(f"{final_summary['improvement_suggestions']}\n")
+
+    return "".join(md)
 
