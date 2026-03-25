@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 # 客户端按行查找并替换为雷达图视图（或拆分为多段渲染）
@@ -15,7 +16,7 @@ REPORT_RADAR_PLACEHOLDER_NON_TECHNICAL = "<!-- interview-agent-radar:non_technic
 
 def build_interview_report_markdown(data: dict[str, Any]) -> str:
     jd = (data.get("jd") or "").strip()
-    resume_url = data.get("resume_url")
+    # 手机端展示：报告 Markdown 中不再展示简历链接（避免冗余/隐私）。
     overall = data.get("overall_score", 0)
     tr = data.get("technical_radar") or {}
     nr = data.get("non_technical_radar") or {}
@@ -23,6 +24,18 @@ def build_interview_report_markdown(data: dict[str, Any]) -> str:
     dc = data.get("dimension_commentary") or {}
     replay = data.get("interview_replay") or []
     fs = data.get("final_summary") or {}
+
+    def _rewrite_pronouns(text: str) -> str:
+        """面向手机端求职者：把第三人称“候选人/面试者”改为第二人称“你/你的”。"""
+        if not text:
+            return text
+        s = str(text)
+        # 先处理带“的”的，避免重复替换导致语气错乱
+        s = re.sub(r"候选人(的)", r"你的\1", s)
+        s = re.sub(r"候选人", "你", s)
+        s = re.sub(r"面试者(的)", r"你的\1", s)
+        s = re.sub(r"面试者", "你", s)
+        return s
 
     lines: list[str] = [
         "# 模拟面试评估报告",
@@ -32,21 +45,17 @@ def build_interview_report_markdown(data: dict[str, Any]) -> str:
         f"- **岗位描述**：\n\n```text\n{jd[:8000]}\n```",
         "",
     ]
-    if resume_url:
-        lines.append(f"- **简历链接**：{resume_url}")
-    else:
-        lines.append("- **简历链接**：未提供")
     lines.extend(["", "---", ""])
 
     lines.append("## 2. 逐题复盘")
     lines.append("")
     for i, item in enumerate(replay, 1):
         q = item.get("question", "")
-        summ = item.get("answer_summary", "")
+        summ = _rewrite_pronouns(item.get("answer_summary", ""))
         sc = item.get("score", 0)
-        imp = item.get("improvement_suggestion", "")
-        ev = item.get("evaluation", "")
-        opt = item.get("optimization_note", "")
+        imp = _rewrite_pronouns(item.get("improvement_suggestion", ""))
+        ev = _rewrite_pronouns(item.get("evaluation", ""))
+        opt = _rewrite_pronouns(item.get("optimization_note", ""))
         lines.append(f"### 第 {i} 题")
         lines.append("")
         lines.append(f"**题目**：{q}")
@@ -70,7 +79,7 @@ def build_interview_report_markdown(data: dict[str, Any]) -> str:
             "",
             f"- **综合得分（0~100）**：**{overall}**",
             "",
-            f"**总体评价**：{fs.get('total_comment', '')}",
+            f"**总体评价**：{_rewrite_pronouns(fs.get('total_comment', ''))}",
             "",
             "---",
             "",
@@ -103,7 +112,7 @@ def build_interview_report_markdown(data: dict[str, Any]) -> str:
     lines.extend(
         [
             "",
-            dc.get("technical_overview", ""),
+            _rewrite_pronouns(dc.get("technical_overview", "")),
             "",
             "### 非技术维度雷达图",
             "",
@@ -124,17 +133,27 @@ def build_interview_report_markdown(data: dict[str, Any]) -> str:
     }
     for k, label in ntech_labels.items():
         lines.append(f"- **{label}**：{nr.get(k, 0)}")
-    lines.extend(["", dc.get("non_technical_overview", ""), "", "---", "", "## 5. 各维度简评", ""])
+        lines.extend(
+            [
+                "",
+                _rewrite_pronouns(dc.get("non_technical_overview", "")),
+                "",
+                "---",
+                "",
+                "## 5. 各维度简评",
+                "",
+            ]
+        )
 
     ab_t = ab.get("technical") or {}
     ab_n = ab.get("non_technical") or {}
     lines.append("### 技术维度")
     lines.append("")
     for k, label in tech_labels.items():
-        lines.append(f"- **{label}**：{ab_t.get(k, '')}")
+        lines.append(f"- **{label}**：{_rewrite_pronouns(ab_t.get(k, ''))}")
     lines.extend(["", "### 非技术维度", ""])
     for k, label in ntech_labels.items():
-        lines.append(f"- **{label}**：{ab_n.get(k, '')}")
+        lines.append(f"- **{label}**：{_rewrite_pronouns(ab_n.get(k, ''))}")
 
     lines.extend(
         [
@@ -143,7 +162,7 @@ def build_interview_report_markdown(data: dict[str, Any]) -> str:
             "",
             "## 6. 综合建议",
             "",
-            fs.get("comprehensive_suggestions", ""),
+            _rewrite_pronouns(fs.get("comprehensive_suggestions", "")),
             "",
         ]
     )

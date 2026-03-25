@@ -42,7 +42,12 @@ def _init_evaluator_agent() -> Any:
         _evaluator_agent = Agent(
             name="FinalReportEvaluator",
             model=model,
-            instructions="你是一位专业的互联网行业面试评估专家，擅长从技术与非技术多维度评估候选人，并输出结构化 JSON。",
+            instructions=(
+                "你是一位专业的互联网行业面试评估专家。"
+                "你在评估的是求职者（面试者）。"
+                "所有评价/建议必须使用第二人称：你/你的/你在...，不要使用“候选人/面试者”作主语。"
+                "只输出结构化 JSON，不要输出任何其他文字。"
+            ),
         )
         return _evaluator_agent
     except Exception:
@@ -135,7 +140,7 @@ def generate_interview_evaluation_llm(
 {jd[:1500]}
 {link_line}
 
-【候选人简历】
+【你的简历】
 {resume_text[:2500]}
 
 【面试复盘摘要】
@@ -145,6 +150,8 @@ def generate_interview_evaluation_llm(
 非技术五维度（0-10 分）：自我认知(self_awareness)、学习能力(learning_ability)、项目复盘(project_retrospective)、团队协作(teamwork)、抗压能力(stress_resistance)。
 
 请严格按照以下 JSON 格式输出，不要添加任何其他文字。ability_analysis 中每个 key 对应维度一句中文简评（勿写长文）。
+
+写作口径要求：在 JSON 内的所有文字字段中，主语必须使用第二人称“你/你的/你在...”，不要使用“候选人/面试者”作主语。
 {{
   "overall_score": 78.5,
   "technical_radar": {{
@@ -183,7 +190,7 @@ def generate_interview_evaluation_llm(
   }},
   "final_summary": {{
     "total_comment": "总体评价，200字左右",
-    "comprehensive_suggestions": "综合建议：面试者后续应如何提升，200字左右"
+    "comprehensive_suggestions": "综合建议：你后续应如何提升，200字左右"
   }}
 }}"""
 

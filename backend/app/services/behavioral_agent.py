@@ -96,11 +96,27 @@ def generate_scenario_question(
 请根据候选人上一轮回答，提出下一道软实力向的追问。可围绕：
 背景与角色、目标与对齐、具体行动与沟通、阻力处理、结果与影响、复盘与改进等。
 
+重要约束（用于去重）：系统会在上一段先给出“技术→非技术”的交接语并拼接到本题前面；
+因此本题不要再复述/回指技术细节、项目经验、刚才我们聊了什么（例如不要以「刚才/此前/我们聊了你的项目经验/技术细节很扎实」之类开头）。
+请直接从软实力问题本体开始提问（“我想了解你在……方面的经历/你遇到过……吗”等）。
+
 严格要求：不要用「你好」「您好」或直呼姓名开头；单段连续输出，不要使用换行符；只提一道题，问号不超过 3 个，不要用编号列出多道独立问题。
 只输出你对候选人说的提问（中文）。"""
     r = agent.run(prompt)
     out = (r.content or "").strip() if r and r.content else ""
-    return normalize_question_text(out)
+    out = normalize_question_text(out)
+
+    # 兜底：若模型仍输出了“刚才我们聊了…。”这类技术回指首句，裁掉首句避免与交接语重复。
+    t = out.strip()
+    markers = ("刚才", "此前", "我们聊了", "技术细节", "项目经验")
+    head = t[:70]
+    if any(m in head for m in markers):
+        dot_idx = t.find("。")
+        if 0 <= dot_idx < 90:
+            rest = t[dot_idx + 1 :].strip()
+            if rest:
+                return rest
+    return t
 
 
 def transition_from_technical(jd: str, resume: str | dict[str, Any]) -> str:

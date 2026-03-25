@@ -79,6 +79,7 @@ def polish_rag_question(
     resume_text = format_resume_for_prompt(resume)
     if agent is None:
         return normalize_question_text(base_question.strip())
+
     prompt = f"""岗位描述摘要：
 {jd[:2000]}
 
@@ -89,13 +90,65 @@ def polish_rag_question(
 {base_question}
 
 请输出一句或一小段你要对候选人说的自然提问（中文），不要其他说明。
-要求：单段输出，不要使用换行；不要用 1.2.3. 列出多道独立大题；问号不超过 3 个。"""
+要求：单段输出，不要使用换行；不要用 1.2.3 列出多道独立大题；问号不超过 3 个。"""
     try:
         r = agent.run(prompt)
         out = (r.content or "").strip() if r else ""
         return normalize_question_text(out or base_question.strip())
     except Exception:
         return normalize_question_text(base_question.strip())
+
+
+def generate_tech_stack_question(
+    jd: str,
+    resume: str | dict[str, Any],
+    tech_keywords: list[str],
+    *,
+    index_one_based: int,
+) -> str:
+    """题库不足时的兜底：基于技术栈关键词生成一题通用技术题。"""
+    agent = _get_agent()
+    resume_text = format_resume_for_prompt(resume)
+    kw_txt = "、".join([k for k in tech_keywords if k]) if tech_keywords else ""
+    if not kw_txt:
+        kw_txt = "后端技术栈"
+
+    # 无模型时仍保证流程不中断：给一个确定性的通用题干。
+    if agent is None:
+        return normalize_question_text(
+            f"请围绕候选人的技术栈（{kw_txt}）说明一个典型技术问题：你会如何选型、实现关键步骤并权衡取舍？"
+        )
+
+    prompt = f"""岗位描述摘要：
+{jd[:2000]}
+
+候选人简历摘要：
+{resume_text[:3000]}
+
+候选人技术栈关键词：
+{kw_txt}
+
+当前为技术题第 {index_one_based} 道（用于题库抽取不足时的兜底题）：请输出一句或一小段你要对候选人说的自然提问（中文）。
+请保持考察点为“核心机制 + 实现步骤 + 关键权衡/取舍”，不要输出任何说明或分析。
+
+严格要求：
+- 不要以「你好/您好」或候选人姓名开头；
+- 单段输出，不要使用换行符；
+- 不要用 1.2.3 列多道独立大题；
+- 问号不超过 3 个。
+"""
+    try:
+        r = agent.run(prompt)
+        out = (r.content or "").strip() if r else ""
+        if not out:
+            return normalize_question_text(
+                f"请围绕候选人的技术栈（{kw_txt}）说明一个典型技术问题：你会如何选型、实现关键步骤并权衡取舍？"
+            )
+        return normalize_question_text(out)
+    except Exception:
+        return normalize_question_text(
+            f"请围绕候选人的技术栈（{kw_txt}）说明一个典型技术问题：你会如何选型、实现关键步骤并权衡取舍？"
+        )
 
 
 def generate_project_grilling_question(
