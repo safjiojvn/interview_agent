@@ -5,6 +5,19 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import mammoth from 'mammoth';
 
+// 修复 pdfjs-dist 的 Promise.try 兼容性问题
+if (typeof Promise.try === 'undefined') {
+  Promise.try = function(fn) {
+    return new Promise((resolve, reject) => {
+      try {
+        resolve(fn());
+      } catch (e) {
+        reject(e);
+      }
+    });
+  };
+}
+
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/build/pdf.worker.min.mjs',
   import.meta.url

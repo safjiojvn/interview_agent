@@ -3,11 +3,23 @@ import react from '@vitejs/plugin-react'
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
-  // 打包为 Android App 时资源路径必须相对，否则 WebView 可能 404
+  plugins: [
+    react({
+      // 新版 @vitejs/plugin-react 已原生支持 React 19
+    }),
+  ],
   base: './',
   server: {
-    // 暴露到局域网，方便模拟器(10.0.2.2)和真机通过 Network 地址访问
-    host: true,
+    port: 5173,
+    host: '0.0.0.0',
+    https: false,
+    allowedHosts: ['neva-hyperpure-suspensefully.ngrok-free.dev'],
+    proxy: {
+      // 前端 /api/* 代理到 FastAPI 后端（端口 8080），解决跨域问题
+      '/api': {
+        target: 'http://localhost:8080',
+        changeOrigin: true,
+      },
+    },
   },
 })

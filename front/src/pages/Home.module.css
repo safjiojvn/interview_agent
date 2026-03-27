@@ -503,3 +503,64 @@
 .deleteBtn:hover {
   background: rgba(192, 57, 43, 0.06);
 }
+
+/* ── 简历上传遮罩 ── */
+.uploadOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.uploadModal {
+  background: var(--bg);
+  border-radius: 20px;
+  padding: 28px 24px 24px;
+  width: 100%;
+  max-width: 340px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.2);
+  animation: slideUp 0.25s ease-out;
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.uploadIcon {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--accent-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+
+.uploadTitle {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text-h);
+}
+
+.uploadSub {
+  font-size: 13px;
+  color: var(--text);
+  text-align: center;
+}
+
+.uploadProgress {
+  margin-top: 8px;
+  width: 100%;
+}
+

@@ -1,10 +1,23 @@
 /**
  * 配置：API 地址、路由、应用名。单独文件避免循环依赖（如 BottomNav → App → Layout → BottomNav）。
  * Android 模拟器用 10.0.2.2 访问宿主机。
+ * Capacitor App 用 10.0.2.2（Android）或 localhost（iOS）。
+ * 浏览器访问时：读取当前页面 host，解决手机浏览器和电脑不在同一 IP 的问题。
  */
 import { Capacitor } from '@capacitor/core';
 
-const host = Capacitor.getPlatform() === 'android' ? 'http://10.0.2.2' : 'http://127.0.0.1';
+let host;
+const platform = Capacitor.getPlatform();
+
+if (platform === 'android') {
+  host = 'http://10.0.2.2';
+} else if (platform === 'ios') {
+  host = 'http://localhost';
+} else {
+  // 浏览器访问：从当前页面 URL 提取 host，避免跨域/跨 IP 问题
+  host = `${window.location.protocol}//${window.location.hostname}`;
+}
+
 export const API_BASE_URL = `${host}:8080`;
 export const ASR_BASE_URL = `${host}:8001`;
 

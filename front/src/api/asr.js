@@ -10,24 +10,38 @@ import { ASR_BASE_URL } from '../config';
 /**
  * 发送完整 PCM 到 ASR 做一次性转写
  * @param {ArrayBuffer} pcmData - pcm_s16le 原始字节
- * @returns {Promise<{ audio_session_id: string, text: string }>}
+ * @returns {Promise<{ audio_session_id: string, text: string, speech_rate: number, duration_seconds: number }>}
  */
 export async function postAsrTranscribe(pcmData) {
   const form = new FormData();
   const blob = pcmData instanceof Blob ? pcmData : new Blob([pcmData]);
+  // 重要：使用 .pcm 后缀以便后端识别格式
   form.append('file', blob, 'audio.pcm');
 
-  console.log('[ASR API] POST to', `${ASR_BASE_URL}/asr/transcribe`, '| size:', blob.size, 'bytes');
+  console.log('[ASR API] 准备发送音频到 ASR 服务');
+  console.log('[ASR API] 目标地址:', `${ASR_BASE_URL}/asr/transcribe`);
+  console.log('[ASR API] 文件大小:', blob.size, 'bytes');
+  console.log('[ASR API] 文件类型:', blob.type || 'application/octet-stream (raw PCM)');
+
   const res = await fetch(`${ASR_BASE_URL}/asr/transcribe`, {
     method: 'POST',
     body: form,
   });
-  console.log('[ASR API] response status:', res.status);
+
+  console.log('[ASR API] HTTP 状态码:', res.status);
+
   if (!res.ok) {
     const text = await res.text();
+    console.error('[ASR API] 请求失败:', text);
     throw new Error(text || `ASR ${res.status}`);
   }
   const json = await res.json();
-  console.log('[ASR API] response json:', json);
-  return json;
+  console.log('[ASR API] 响应数据:', json);
+
+  // 返回完整的识别结果，包括语速和时长信息
+  return {
+    text: json.text || '',
+    speech_rate: json.speech_rate || 0,
+    duration_seconds: json.duration_seconds || 0,
+  };
 }

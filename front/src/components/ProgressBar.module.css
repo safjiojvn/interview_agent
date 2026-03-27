@@ -1,0 +1,115 @@
+.wrap {
+  width: 100%;
+  padding: 20px 20px 16px;
+  background: var(--bg);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-family: var(--sans);
+}
+
+/* ── 顶部文字行 ── */
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.stepLabel {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-h);
+}
+
+.percent {
+  font-size: 12px;
+  color: var(--accent);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 轨道 + 填充 ── */
+.track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), #6366f1);
+  transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.fillDone {
+  background: linear-gradient(90deg, #10b981, #059669);
+}
+
+/* ── 步骤圆点行 ── */
+.steps {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 2px;
+}
+
+.stepItem {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+}
+
+.dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  background: var(--bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text);
+  transition: all 0.3s;
+  flex-shrink: 0;
+}
+
+.dotPast {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.dotCurrent {
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-bg);
+}
+
+.stepTitle {
+  font-size: 11px;
+  color: var(--text);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.stepTitleCurrent {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.stepSub {
+  font-size: 10px;
+  color: var(--text);
+  opacity: 0.7;
+  text-align: center;
+  white-space: nowrap;
+}

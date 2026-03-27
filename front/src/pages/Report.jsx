@@ -4,7 +4,8 @@ import { PageHeader } from '../components/PageHeader';
 import { ROUTES } from '../config';
 import { getEvaluation, downloadReportMarkdown } from '../api/interview';
 import { Button } from '../components/Button';
-import { getResumeByJobId, getResumeBlob } from '../utils/resumeIdb';
+import { getResumeByJobId as getResumeJson } from '../utils/resumeStorage';
+import { getResumeBlob } from '../utils/resumeIdb';
 import styles from './Report.module.css';
 
 const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
@@ -147,26 +148,52 @@ export function Report() {
   const { sessionId } = useParams();
   const navigate = useNavigate();
   const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [progress, setProgress] = useState(0); // 0=未开始，60=第一阶段，90=慢爬，100=完成
   const [error, setError] = useState('');
   const [resumeModal, setResumeModal] = useState({ open: false, url: null, name: '' });
   const [resumeRecord, setResumeRecord] = useState(null);
 
   const jobId = sessionStorage.getItem('interview_job_id');
 
+  // 进度模拟：0 → 60 → 慢爬到90 → API回来100
   useEffect(() => {
     if (!sessionId) return;
+
+    // 阶段1：瞬间拉到60%
+    setProgress(60);
+
+    // 阶段2：慢爬到90%
+    const crawlTimer = setInterval(() => {
+      setProgress((p) => {
+        if (p >= 90) {
+          clearInterval(crawlTimer);
+          return 90;
+        }
+        return p + 1;
+      });
+    }, 280);
+
+    // 阶段3：API响应后跳到100%，显示报告
     getEvaluation(sessionId)
-      .then(setData)
-      .catch((err) => setError(err.message || '获取报告失败'))
-      .finally(() => setLoading(false));
+      .then((res) => {
+        clearInterval(crawlTimer);
+        setProgress(100);
+        setTimeout(() => setData(res), 350); // 等动画显示100%后再展示报告
+      })
+      .catch((err) => {
+        clearInterval(crawlTimer);
+        setError(err.message || '获取报告失败');
+        setProgress(100);
+        setTimeout(() => setData(null), 350);
+      });
+
+    return () => clearInterval(crawlTimer);
   }, [sessionId]);
 
   useEffect(() => {
     if (!jobId) return;
-    getResumeByJobId(jobId).then((record) => {
-      setResumeRecord(record);
-    });
+    const record = getResumeJson(jobId);
+    setResumeRecord(record);
   }, [jobId]);
 
   useEffect(() => {
@@ -201,11 +228,31 @@ export function Report() {
     setResumeModal({ open: false, url: null, name: '' });
   };
 
-  if (loading) {
+  const isLoading = data === null && progress < 100;
+
+  if (isLoading) {
     return (
       <div className={styles.page}>
         <PageHeader title="测评综合报告" />
-        <div className={styles.loading}>加载中...</div>
+        <div className={styles.loadingWrap}>
+          <p className={styles.loadingTitle}>
+            {progress < 60 ? '正在生成测评报告' : progress < 100 ? '正在生成报告' : '报告生成完成'}
+          </p>
+          <p className={styles.loadingSub}>
+            {progress < 60
+              ? 'AI 正在读取面试记录…'
+              : progress < 90
+              ? '正在综合分析各项能力…'
+              : '即将为您呈现报告'}
+          </p>
+          <div className={styles.loadingTrack}>
+            <div
+              className={`${styles.loadingFill} ${progress >= 100 ? styles.loadingFillDone : ''}`}
+              style={{ width: `${progress}%` }}
+            />
+          </div>
+          <span className={styles.loadingPercent}>{progress}%</span>
+        </div>
       </div>
     );
   }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { createSession, nextQuestion } from '../api/interview';
+import { generateTTS, speakWithBrowserTTS, cancelSpeechSynthesis } from '../api/tts';
 import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/Button';
 import { VirtualInterviewer } from '../components/VirtualInterviewer';
@@ -30,6 +31,7 @@ function formatTime(totalSeconds) {
 export function Interview() {
   const navigate = useNavigate();
   const videoRef = useRef(null);
+  const audioRef = useRef(null);
   const [step, setStep] = useState('creating');
   const [sessionId, setSessionId] = useState(null);
   const [currentQuestion, setCurrentQuestion] = useState('');
@@ -61,62 +63,56 @@ export function Interview() {
   const displayText = finalText || (isProcessing ? '识别中...' : partialText);
 
   const stopSpeaking = useCallback(() => {
-    if (!window.speechSynthesis) return;
-    window.speechSynthesis.cancel();
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+    }
+    cancelSpeechSynthesis(); // 确保旧 browser TTS 也被停掉
     setIsSpeaking(false);
   }, []);
 
   const speakQuestion = useCallback(
-    (text) => {
+    async (text) => {
       if (!text) return;
-      if (!window.speechSynthesis || typeof window.SpeechSynthesisUtterance === 'undefined') {
-        setTtsError('当前设备不支持语音播报');
-        return;
-      }
       setTtsError('');
-      window.speechSynthesis.cancel();
+      stopSpeaking();
+      setIsSpeaking(true);
 
-      const doSpeak = (voices) => {
-        const utterance = new window.SpeechSynthesisUtterance(text);
-        const zhVoice = voices?.find((v) => v.lang.includes('zh'));
-        if (zhVoice) utterance.voice = zhVoice;
-        utterance.lang = 'zh-CN';
-        utterance.rate = 1;
-        utterance.pitch = 1;
-        utterance.onstart = () => setIsSpeaking(true);
-        utterance.onend = () => setIsSpeaking(false);
-        utterance.onerror = (e) => {
-          setIsSpeaking(false);
-          if (e.error !== 'canceled') {
-            setTtsError('语音播报失败，请重试');
-          }
-        };
-        window.speechSynthesis.speak(utterance);
-      };
+      try {
+        const { audio_url, is_fallback } = await generateTTS(text, interviewType);
 
-      const trySpeak = () => {
-        const voices = window.speechSynthesis.getVoices();
-        if (voices.length === 0) {
-          const onVoicesChanged = () => {
-            window.speechSynthesis.removeEventListener('voiceschanged', onVoicesChanged);
-            doSpeak(window.speechSynthesis.getVoices());
-          };
-          window.speechSynthesis.addEventListener('voiceschanged', onVoicesChanged);
-          setTimeout(() => {
-            window.speechSynthesis.removeEventListener('voiceschanged', onVoicesChanged);
-            doSpeak([]);
-          }, 2000);
-        } else {
-          doSpeak(voices);
+        if (is_fallback || audio_url === '__BROWSER_TTS__') {
+          // 降级：使用浏览器内置 TTS
+          speakWithBrowserTTS(text, interviewType, {
+            onStart: () => setIsSpeaking(true),
+            onEnd: () => setIsSpeaking(false),
+            onError: (e) => {
+              setIsSpeaking(false);
+              console.error('[Interview] Browser TTS error:', e);
+              setTtsError('语音播报失败，请重试');
+            },
+          });
+          setIsSpeaking(false); // 浏览器 TTS 立即返回，状态由 onstart/onend 控制
+          return;
         }
-      };
 
-      if (window.speechSynthesis.paused) {
-        window.speechSynthesis.resume();
+        // 正常：播放 Gradio 生成的音频
+        const audio = new Audio(audio_url);
+        audioRef.current = audio;
+        audio.onended = () => setIsSpeaking(false);
+        audio.onerror = (e) => {
+          setIsSpeaking(false);
+          console.error('[Interview] TTS audio error:', e);
+          setTtsError('语音播报失败，请重试');
+        };
+        await audio.play();
+      } catch (err) {
+        setIsSpeaking(false);
+        console.error('[Interview] TTS error:', err);
+        setTtsError('语音播报失败，请重试');
       }
-      trySpeak();
     },
-    [],
+    [interviewType, stopSpeaking],
   );
 
   // 视频模式：申请摄像头预览（仅视频流，不申请麦克风权限）
@@ -189,11 +185,11 @@ export function Interview() {
 
   // 避免在每次 render 刷屏，只在关键参数变化时打印
   useEffect(() => {
-    console.log('[Interview] 简历数据:', resumeData);
+    // console.log('[Interview] 简历数据:', resumeData);
   }, [resumeData]);
 
   useEffect(() => {
-    console.log('[Interview] 创建会话参数:', sessionParams);
+    // console.log('[Interview] 创建会话参数:', sessionParams);
   }, [jdText, pressureMode, resumeData]);
 
   useEffect(() => {
@@ -249,9 +245,14 @@ export function Interview() {
   if (step === 'creating') {
     return (
       <div className={styles.page}>
-        <div className={styles.center}>
-          <div className={styles.spinner} />
-          <p>正在创建面试会话...</p>
+        <div className={styles.creatingWrap}>
+          <div className={styles.loadingDots}>
+            <span />
+            <span />
+            <span />
+          </div>
+          <p className={styles.creatingTitle}>正在准备面试</p>
+          <p className={styles.creatingSub}>AI 面试官正在分析简历与岗位匹配度</p>
           {error && <p className={styles.error}>{error}</p>}
         </div>
       </div>
@@ -261,9 +262,14 @@ export function Interview() {
   if (step === 'ended') {
     return (
       <div className={styles.page}>
-        <div className={styles.center}>
-          <p className={styles.endMessage}>{endMessage}</p>
-          <p>即将跳转到测评报告...</p>
+        <div className={styles.creatingWrap}>
+          <div className={styles.loadingDots} style={{ background: 'rgba(16,185,129,0.15)' }}>
+            <span style={{ background: '#10b981' }} />
+            <span style={{ background: '#10b981' }} />
+            <span style={{ background: '#10b981' }} />
+          </div>
+          <p className={styles.creatingTitle}>{endMessage || '面试结束'}</p>
+          <p className={styles.creatingSub}>正在生成您的专属测评报告…</p>
         </div>
       </div>
     );

@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ROUTES } from '../config';
 import { Button } from '../components/Button';
+import { ProgressBar } from '../components/ProgressBar';
 import { Input, TextArea } from '../components/Input';
 import {
   getAllJobs,
@@ -28,7 +29,7 @@ const INTERVIEW_TYPE = [
 
 const PRESSURE_OPTIONS = [
   { id: 'normal', label: '正常' },
-  { id: 'pressure', label: '压力' },
+  { id: 'stress', label: '压力' },
   { id: 'gentle', label: '温柔' },
 ];
 
@@ -38,6 +39,12 @@ const LANGUAGE_OPTIONS = [
 ];
 
 const ACCEPTED_FILE_TYPES = ['.pdf', '.doc', '.docx', '.jpg', '.jpeg', '.png'];
+
+const RESUME_UPLOAD_STEPS = [
+  { label: '解析简历', sub: '提取候选人信息' },
+  { label: '保存文件', sub: '本地存储中' },
+  { label: '上传服务器', sub: 'AI 同步准备中' },
+];
 
 export function Home() {
   const navigate = useNavigate();
@@ -56,6 +63,8 @@ export function Home() {
   const [tick, setTick] = useState(0);
   // 专门触发下拉简历显示刷新（上传后独立 tick，不依赖 jobs 刷新）
   const [resumeRefreshTick, setResumeRefreshTick] = useState(0);
+  // 简历上传进度步骤（-1=未在上传，0-2=三步进度）
+  const [resumeUploadStep, setResumeUploadStep] = useState(-1);
 
   // 刷新 jobs 数据（外部调用）
   const refreshJobs = () => setTick(t => t + 1);
@@ -184,6 +193,7 @@ export function Home() {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploadingJobId(jobId);
+    setResumeUploadStep(0); // 步骤0：解析简历
 
     try {
       // 步骤1：前端本地解析
@@ -208,6 +218,7 @@ export function Home() {
       }
 
       // 步骤2：存 IndexedDB（原始文件）
+      setResumeUploadStep(1); // 步骤1：保存文件
       // 注意：IndexedDB 可能因权限/配额/环境失败，此时仍需继续走后续步骤（至少保存 localStorage 让 UI 展示）
       let blobId = `resume_${jobId}_${Date.now()}`;
       let fileName = file.name;
@@ -225,6 +236,7 @@ export function Home() {
       }
 
       // 步骤3：FormData 推后端（原始文件 + 解析结果）
+      setResumeUploadStep(2); // 步骤2：上传服务器
       try {
         await uploadResume(file, {
           jobId,
@@ -257,6 +269,7 @@ export function Home() {
       console.error('[Home] 简历上传失败', err);
     } finally {
       setUploadingJobId(null);
+      setResumeUploadStep(-1);
       e.target.value = '';
     }
   };
@@ -300,6 +313,7 @@ export function Home() {
     // 简历上传（编辑弹窗内，新流程）
     if (sheetResumeFile && savedJob) {
       setSheetUploading(true);
+      setResumeUploadStep(0); // 复用主页遮罩进度条
       try {
         let parsedText = '';
         let parsedData = {};
@@ -325,6 +339,7 @@ export function Home() {
           sheetResumeFile
         );
 
+        setResumeUploadStep(2); // 步骤2：上传服务器
         try {
           await uploadResume(sheetResumeFile, {
             jobId: savedJob.id,
@@ -350,8 +365,10 @@ export function Home() {
         });
       } catch (err) {
         console.error('[Home] 弹窗简历保存失败', err);
+      } finally {
+        setSheetUploading(false);
+        setResumeUploadStep(-1);
       }
-      setSheetUploading(false);
     }
 
     refreshJobs();
@@ -408,6 +425,27 @@ export function Home() {
 
   return (
     <div className={styles.page}>
+      {/* 简历上传遮罩进度条 */}
+      {resumeUploadStep >= 0 && (
+        <div className={styles.uploadOverlay}>
+          <div className={styles.uploadModal}>
+            <div className={styles.uploadIcon}>
+              <svg width="36" height="36" viewBox="0 0 36 36" fill="none">
+                <path d="M18 24V12M18 12L13 17M18 12L23 17" stroke="#8b5cf6" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M7 28V30C7 30.5523 7.44772 31 8 31H28C28.5523 31 29 30.5523 29 30V28" stroke="#8b5cf6" strokeWidth="2" strokeLinecap="round" />
+              </svg>
+            </div>
+            <p className={styles.uploadTitle}>正在处理简历</p>
+            <p className={styles.uploadSub}>请稍候，AI 正在分析您的简历…</p>
+            <ProgressBar
+              steps={RESUME_UPLOAD_STEPS}
+              current={resumeUploadStep}
+              className={styles.uploadProgress}
+            />
+          </div>
+        </div>
+      )}
+
       {/* 全真/练习模式 */}
       <section className={styles.section}>
         <div className={styles.modeRow}>

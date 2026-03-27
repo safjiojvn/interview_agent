@@ -52,11 +52,13 @@ export function JobManagement() {
           const resume = getResumeByJobId(job.id);
           const hasResume = !!resume;
           return (
-            <button
+            <div
               key={job.id}
-              type="button"
               className={styles.card}
               onClick={() => handleEdit(job.id)}
+              onKeyDown={(e) => e.key === 'Enter' && handleEdit(job.id)}
+              role="button"
+              tabIndex={0}
             >
               <div className={styles.cardMain}>
                 <div className={styles.cardHead}>
@@ -83,7 +85,7 @@ export function JobManagement() {
                   </svg>
                 </button>
               )}
-            </button>
+            </div>
           );
         })}
       </div>
