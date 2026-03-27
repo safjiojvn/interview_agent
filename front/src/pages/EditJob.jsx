@@ -19,6 +19,13 @@ console.log('[EditJob] 模块加载成功');
 
 const ACCEPTED_FILE_TYPES = ['.pdf', '.doc', '.docx', '.jpg', '.jpeg', '.png'];
 
+function isPdfFile(f) {
+  if (!f) return false;
+  const type = (f.type || '').toLowerCase();
+  const name = (f.name || '').toLowerCase();
+  return type === 'application/pdf' || name.endsWith('.pdf');
+}
+
 export function EditJob() {
   const navigate = useNavigate();
   const { id } = useParams();
@@ -104,7 +111,7 @@ export function EditJob() {
         let parsedText = '';
         let parsedData = {};
         try {
-          if (resumeFile.type === 'application/pdf') {
+          if (isPdfFile(resumeFile)) {
             const result = await parsePDFLocal(resumeFile);
             parsedText = result.parsedText;
             parsedData = result.parsedData;
@@ -138,21 +145,25 @@ export function EditJob() {
           console.warn('[EditJob] IndexedDB 保存失败（将继续上传并仅本地展示）:', idbErr?.message || idbErr);
         }
 
-        // 步骤3：FormData 上传后端（原始文件 + 解析结果）
+        // 步骤3：上传到后端解析（当前后端仅支持 PDF）
         try {
-          const serverResp = await uploadResume(resumeFile, {
-            jobId: savedJobId,
-            blobId,
-            fileName,
-            fileType,
-            fileSize,
-            parsedData,
-            parsedText,
-          });
-          console.log('[EditJob] 后端上传成功:', serverResp);
+          if (isPdfFile(resumeFile)) {
+            const serverResp = await uploadResume(resumeFile);
+            console.log('[EditJob] 后端上传成功:', serverResp);
+            // 优先使用后端结构化结果，提升后续面试质量
+            if (serverResp?.structured_resume) {
+              parsedData = serverResp.structured_resume;
+            }
+            if (typeof serverResp?.raw_text === 'string' && serverResp.raw_text.trim()) {
+              parsedText = serverResp.raw_text;
+            }
+          } else {
+            console.log('[EditJob] 非 PDF 文件，跳过后端上传解析');
+          }
         } catch (uploadErr) {
-          // 后端不可用时只警告，不阻断
+          // 后端不可用时仍不阻断保存，但给出明确提示
           console.warn('[EditJob] 后端上传失败（文件已存本地）:', uploadErr.message);
+          setError(`后端上传失败：${uploadErr.message}`);
         }
 
         // 步骤4：同步 localStorage（解析结果，供面试页读取）

@@ -10,7 +10,7 @@ import { ROUTES } from '../config';
 import { getResumeByJobId } from '../utils/resumeStorage';
 import styles from './Interview.module.css';
 
-const MAX_QUESTIONS = 4;
+const MAX_QUESTIONS = 9;
 const PLACEHOLDER_JD = '后端开发工程师，要求 Python 和分布式系统经验';
 const PLACEHOLDER_RESUME = '';
 
@@ -20,6 +20,11 @@ const DEBUG_ANSWERS = [
   '关于数据结构，我熟悉常见的时间复杂度和空间复杂度分析。对于大规模数据处理，我会根据具体场景选择合适的数据结构，比如用字典实现 O(1) 查找，用堆实现优先队列。',
   '在系统设计方面，我了解微服务架构和分布式系统的基本原则。我曾经在项目中设计过一个消息队列系统，使用 Redis 做缓存，RabbitMQ 做消息分发。',
   '我认为团队合作最重要的是沟通和责任意识。我习惯在项目开始前明确分工，在开发过程中及时同步进度，遇到问题主动求助或讨论解决方案。',
+  '关于并发与异步，我理解 Python 里多线程适合 I/O 密集，多进程适合 CPU 密集；在高并发服务里我会优先用异步（例如 FastAPI + async/await）并把阻塞操作下沉到线程池或任务队列。',
+  '在数据库方面，我会先从模型设计和索引入手：为高频查询建立组合索引，避免回表；写入场景用批量写、分库分表或消息队列削峰；同时通过慢查询日志和执行计划持续优化。',
+  '我做过一次线上性能排查：先用 APM/日志定位到某个接口 P95 飙升，再用压测复现；最终发现是外部依赖超时导致线程耗尽，通过设置超时重试策略、熔断降级以及连接池参数调整解决。',
+  '在分布式一致性上，我能区分强一致与最终一致。比如订单/支付我倾向强一致的关键链路（幂等、事务消息/Outbox），非关键数据用事件驱动的最终一致，并做好补偿与对账。',
+  '我会用 STAR 讲项目：背景是…任务是…我负责…采取了…最终结果…；同时我会复盘可改进点，比如监控告警、容量评估、灰度发布和回滚预案，保证系统可观测和可演进。',
 ];
 
 function formatTime(totalSeconds) {
@@ -35,6 +40,7 @@ export function Interview() {
   const [step, setStep] = useState('creating');
   const [sessionId, setSessionId] = useState(null);
   const [currentQuestion, setCurrentQuestion] = useState('');
+  const [isFollowUp, setIsFollowUp] = useState(false);
   const [questionIndex, setQuestionIndex] = useState(1);
   const [endMessage, setEndMessage] = useState('');
   const [error, setError] = useState('');
@@ -203,6 +209,7 @@ export function Interview() {
         setSessionId(res.session_id);
         const firstQuestion = res.first_question || '没接收到问题';
         setCurrentQuestion(firstQuestion);
+        setIsFollowUp(false);
         speakQuestion(firstQuestion);
         setStep('question');
       })
@@ -234,6 +241,7 @@ export function Interview() {
         } else {
           const next = res.next_question || res.question || '';
           setCurrentQuestion(next);
+          setIsFollowUp(!!res.is_follow_up);
           if (autoSpeak) speakQuestion(next);
           setQuestionIndex((i) => i + 1);
         }
@@ -241,6 +249,8 @@ export function Interview() {
       .catch((err) => setError(err.message || '提交失败'))
       .finally(() => setSubmitting(false));
   };
+
+  const showFollowUpHint = isFollowUp;
 
   if (step === 'creating') {
     return (
@@ -280,7 +290,19 @@ export function Interview() {
     return (
       <div className={styles.pageVideo}>
         <PageHeader
-          title={`第 ${questionIndex}/${MAX_QUESTIONS} 题`}
+          title={
+            <span className={styles.headerTitleWrapInline}>
+              <span className={styles.headerTitleMainInline}>第 {questionIndex}/{MAX_QUESTIONS} 题</span>
+              <span
+                className={[
+                  styles.headerFollowUpInline,
+                  showFollowUpHint ? '' : styles.headerFollowUpHidden,
+                ].filter(Boolean).join(' ')}
+              >
+                追问
+              </span>
+            </span>
+          }
           right={<span className={styles.subTitle}>{isSpeaking ? 'AI 播报中' : '等待中'}</span>}
         />
 
@@ -420,7 +442,19 @@ export function Interview() {
   return (
     <div className={styles.page}>
       <PageHeader
-        title={`第 ${questionIndex}/5 题`}
+        title={
+          <span className={styles.headerTitleWrapInline}>
+            <span className={styles.headerTitleMainInline}>第 {questionIndex}/{MAX_QUESTIONS} 题</span>
+            <span
+              className={[
+                styles.headerFollowUpInline,
+                showFollowUpHint ? '' : styles.headerFollowUpHidden,
+              ].filter(Boolean).join(' ')}
+            >
+              追问
+            </span>
+          </span>
+        }
         right={<span className={styles.subTitle}>语音面试</span>}
       />
       <div className={styles.content}>

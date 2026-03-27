@@ -279,6 +279,19 @@ export function Report() {
   const interviewReplay = data.interview_replay || [];
   const finalSummary = data.final_summary || {};
 
+  const labelText = (key) => ({
+    language_core: '语言核心',
+    data_structure_algorithm: '数据结构算法',
+    system_design: '系统设计',
+    network_concurrency: '网络并发',
+    engineering_tools: '工程工具',
+    self_awareness: '自我认知',
+    learning_ability: '学习能力',
+    project_retrospective: '项目复盘',
+    teamwork: '团队协作',
+    stress_resistance: '抗压能力',
+  }[key] || key);
+
   const hasResume = !!(resumeRecord?.blobId);
 
   return (
@@ -310,6 +323,12 @@ export function Report() {
       </div>
 
       <section className={styles.section}>
+        {data.jd && (
+          <details className={styles.jdDetails}>
+            <summary className={styles.jdSummary}>查看岗位描述</summary>
+            <p className={styles.jdText}>{data.jd}</p>
+          </details>
+        )}
         <h3 className={styles.sectionTitle}>技术能力雷达</h3>
         <RadarChart data={technicalRadar} title="" color="#6366f1" size={260} />
       </section>
@@ -327,7 +346,7 @@ export function Report() {
             <div className={styles.abilityList}>
               {Object.entries(abilityAnalysis.technical).map(([key, value]) => (
                 <div key={key} className={styles.abilityItem}>
-                  <span className={styles.abilityKey}>{key}:</span>
+                  <span className={styles.abilityKey}>{labelText(key)}:</span>
                   <span className={styles.abilityValue}>{value}</span>
                 </div>
               ))}
@@ -344,7 +363,7 @@ export function Report() {
             <div className={styles.abilityList}>
               {Object.entries(abilityAnalysis.non_technical).map(([key, value]) => (
                 <div key={key} className={styles.abilityItem}>
-                  <span className={styles.abilityKey}>{key}:</span>
+                  <span className={styles.abilityKey}>{labelText(key)}:</span>
                   <span className={styles.abilityValue}>{value}</span>
                 </div>
               ))}
@@ -357,28 +376,54 @@ export function Report() {
         <section className={styles.section}>
           <h3 className={styles.sectionTitle}>面试问答复盘</h3>
           <div className={styles.replayList}>
-            {interviewReplay.map((item, index) => (
-              <div key={index} className={styles.replayItem}>
-                <div className={styles.replayQuestion}>
-                  <span className={styles.replayLabel}>Q{index + 1}:</span>
-                  <span>{item.question}</span>
-                </div>
-                <div className={styles.replayAnswer}>
-                  <span className={styles.replayLabel}>回答:</span>
-                  <span>{item.answer_summary}</span>
-                </div>
-                <div className={styles.replayScore}>
-                  <span className={styles.replayLabel}>得分:</span>
-                  <span className={styles.scoreValue}>{item.score ?? '-'}</span>
-                </div>
-                {item.improvement_suggestion && (
-                  <div className={styles.replaySuggestion}>
-                    <span className={styles.replayLabel}>改进建议:</span>
-                    <span>{item.improvement_suggestion}</span>
+            {interviewReplay.map((item, index) => {
+              const scoreNum = typeof item.score === 'number' ? item.score : Number(item.score);
+              const scoreSafe = Number.isFinite(scoreNum) ? scoreNum : null;
+              const scorePct = scoreSafe === null ? 0 : Math.max(0, Math.min(100, scoreSafe));
+
+              return (
+                <div key={index} className={styles.replayItem}>
+                <div className={styles.replayTopRow}>
+                  <div className={styles.replayTopLeft}>
+                    <div className={styles.replayQuestion}>
+                      <span className={styles.replayLabel}>题目:</span>
+                      <span>{item.question}</span>
+                    </div>
+                    <div className={styles.replayAnswer}>
+                      <span className={styles.replayLabel}>回答摘要:</span>
+                      <span>{item.answer_summary}</span>
+                    </div>
                   </div>
-                )}
+                  <div className={styles.replayTopRight}>
+                    <div className={styles.scoreBarWrap} aria-label={`得分 ${item.score ?? '-'}`}>
+                      <div className={styles.scoreBarTrack}>
+                        <div className={styles.scoreBarFill} style={{ width: `${scorePct}%` }} />
+                      </div>
+                      <div className={styles.scoreBarText}>{item.score ?? '-'}</div>
+                    </div>
+                  </div>
+                </div>
+
+                <details className={styles.detailDetails}>
+                  <summary className={styles.detailSummary}>查看出题分析</summary>
+                  <div className={styles.replayDetails}>
+                    <div className={styles.replayField}>
+                      <span className={styles.replayLabel}>改进建议:</span>
+                      <span>{item.improvement_suggestion || '-'}</span>
+                    </div>
+                    <div className={styles.replayField}>
+                      <span className={styles.replayLabel}>详细评价:</span>
+                      <span>{item.evaluation || '-'}</span>
+                    </div>
+                    <div className={styles.replayField}>
+                      <span className={styles.replayLabel}>参考回答:</span>
+                      <span>{item.optimization_note || '-'}</span>
+                    </div>
+                  </div>
+                </details>
               </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
@@ -390,17 +435,10 @@ export function Report() {
         </section>
       )}
 
-      {finalSummary.comprehensive_suggestions && (
+      {finalSummary.improvement_suggestions && (
         <section className={styles.section}>
-          <h3 className={styles.sectionTitle}>综合建议</h3>
-          <p className={styles.suggestionsText}>{finalSummary.comprehensive_suggestions}</p>
-        </section>
-      )}
-
-      {data.jd && (
-        <section className={styles.section}>
-          <h3 className={styles.sectionTitle}>岗位信息</h3>
-          <p className={styles.jdText}>{data.jd}</p>
+          <h3 className={styles.sectionTitle}>提升建议</h3>
+          <p className={styles.suggestionsText}>{finalSummary.improvement_suggestions}</p>
         </section>
       )}
 

@@ -18,6 +18,32 @@
   background: var(--bg);
 }
 
+.headerTitleWrapInline {
+  position: relative;
+  display: inline-block; /* 仅以题数宽度居中，不被追问影响 */
+}
+
+.headerTitleMainInline {
+  display: inline-block;
+}
+
+.headerFollowUpInline {
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  transform: translateY(-50%);
+  margin-left: 10px;
+  font-size: 12px;
+  font-weight: 400;
+  color: rgba(148, 163, 184, 0.95);
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+}
+
+.headerFollowUpHidden {
+  display: none;
+}
+
 .splitVideo {
   flex: 1;
   display: flex;

@@ -40,6 +40,13 @@ const LANGUAGE_OPTIONS = [
 
 const ACCEPTED_FILE_TYPES = ['.pdf', '.doc', '.docx', '.jpg', '.jpeg', '.png'];
 
+function isPdfFile(f) {
+  if (!f) return false;
+  const type = (f.type || '').toLowerCase();
+  const name = (f.name || '').toLowerCase();
+  return type === 'application/pdf' || name.endsWith('.pdf');
+}
+
 const RESUME_UPLOAD_STEPS = [
   { label: '解析简历', sub: '提取候选人信息' },
   { label: '保存文件', sub: '本地存储中' },
@@ -83,6 +90,9 @@ export function Home() {
   }, [resumeRefreshTick, tick]);
 
   const dropdownRef = useRef(null);
+  const resumeInputRefs = useRef({});
+  // 防止打开文件选择框期间触发“外部点击关闭岗位下拉”，导致 input 被卸载从而 onChange 不执行
+  const fileDialogLockRef = useRef(0);
 
   // 编辑弹窗状态
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -142,6 +152,8 @@ export function Home() {
   // 点击外部关闭岗位下拉
   useEffect(() => {
     function handleClickOutside(event) {
+      // 文件对话框期间忽略外部 mousedown，避免下拉在选择文件过程中被关闭卸载
+      if (Date.now() - fileDialogLockRef.current < 1500) return;
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
         setJobDropdownOpen(false);
       }
@@ -199,8 +211,8 @@ export function Home() {
       // 步骤1：前端本地解析
       let parsedText = '';
       let parsedData = {};
-      try {
-        if (file.type === 'application/pdf') {
+        try {
+          if (isPdfFile(file)) {
           const result = await parsePDFLocal(file);
           parsedText = result.parsedText;
           parsedData = result.parsedData;
@@ -235,19 +247,21 @@ export function Home() {
         console.warn('[Home] IndexedDB 保存失败（将继续上传并仅本地展示）:', idbErr?.message || idbErr);
       }
 
-      // 步骤3：FormData 推后端（原始文件 + 解析结果）
+      // 步骤3：上传到后端解析（当前后端仅支持 PDF）
       setResumeUploadStep(2); // 步骤2：上传服务器
-      try {
-        await uploadResume(file, {
-          jobId,
-          blobId,
-          fileName,
-          fileType,
-          fileSize,
-          parsedData,
-          parsedText,
-        });
-        console.log('[Home] 后端上传成功');
+        try {
+          if (isPdfFile(file)) {
+          const serverResp = await uploadResume(file);
+          console.log('[Home] 后端上传成功');
+          if (serverResp?.structured_resume) {
+            parsedData = serverResp.structured_resume;
+          }
+          if (typeof serverResp?.raw_text === 'string' && serverResp.raw_text.trim()) {
+            parsedText = serverResp.raw_text;
+          }
+        } else {
+          console.log('[Home] 非 PDF 文件，跳过后端上传解析');
+        }
       } catch (uploadErr) {
         console.warn('[Home] 后端上传失败（文件已存本地）:', uploadErr.message);
       }
@@ -318,7 +332,7 @@ export function Home() {
         let parsedText = '';
         let parsedData = {};
         try {
-          if (sheetResumeFile.type === 'application/pdf') {
+          if (isPdfFile(sheetResumeFile)) {
             const result = await parsePDFLocal(sheetResumeFile);
             parsedText = result.parsedText;
             parsedData = result.parsedData;
@@ -341,15 +355,17 @@ export function Home() {
 
         setResumeUploadStep(2); // 步骤2：上传服务器
         try {
-          await uploadResume(sheetResumeFile, {
-            jobId: savedJob.id,
-            blobId,
-            fileName,
-            fileType,
-            fileSize,
-            parsedData,
-            parsedText,
-          });
+          if (isPdfFile(sheetResumeFile)) {
+            const serverResp = await uploadResume(sheetResumeFile);
+            if (serverResp?.structured_resume) {
+              parsedData = serverResp.structured_resume;
+            }
+            if (typeof serverResp?.raw_text === 'string' && serverResp.raw_text.trim()) {
+              parsedText = serverResp.raw_text;
+            }
+          } else {
+            console.log('[Home] 弹窗内非 PDF 文件，跳过后端上传解析');
+          }
         } catch (uploadErr) {
           console.warn('[Home] 弹窗内后端上传失败:', uploadErr.message);
         }
@@ -503,14 +519,24 @@ export function Home() {
                       ) : (
                         <label
                           className={hasR ? styles.resumeBtnFilled : styles.resumeBtn}
+                          onMouseDown={(e) => {
+                            // 防止“外部关闭下拉”监听在文件选择期间误触发
+                            e.stopPropagation();
+                            fileDialogLockRef.current = Date.now();
+                          }}
                           onClick={(e) => {
                             e.stopPropagation();
-                            // 修复：按钮上传时同时选中该岗位，避免上传给 A 但面试仍使用 B
+                            // 修复：上传时同时选中该岗位，避免上传给 A 但面试仍使用 B
                             setSelectedJob(job);
                             sessionStorage.setItem('selected_job', JSON.stringify(job));
                           }}
-                          htmlFor={`resume-input-${job.id}`}
                         >
+                          <input
+                            type="file"
+                            accept={ACCEPTED_FILE_TYPES.join(',')}
+                            className={styles.dropdownHiddenInput}
+                            onChange={(e) => handleHomeFileChange(e, job.id)}
+                          />
                           {hasR ? '重传简历' : '上传简历'}
                         </label>
                       )}
@@ -530,13 +556,6 @@ export function Home() {
                         </svg>
                       </button>
                     </div>
-                    <input
-                      type="file"
-                      id={`resume-input-${job.id}`}
-                      accept={ACCEPTED_FILE_TYPES.join(',')}
-                      style={{ display: 'none' }}
-                      onChange={(e) => handleHomeFileChange(e, job.id)}
-                    />
                   </div>
                 );
               })}
