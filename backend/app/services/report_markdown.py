@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 # 客户端按行查找并替换为雷达图视图（或拆分为多段渲染）
@@ -26,16 +25,8 @@ def build_interview_report_markdown(data: dict[str, Any]) -> str:
     fs = data.get("final_summary") or {}
 
     def _rewrite_pronouns(text: str) -> str:
-        """面向手机端求职者：把第三人称“候选人/面试者”改为第二人称“你/你的”。"""
-        if not text:
-            return text
-        s = str(text)
-        # 先处理带“的”的，避免重复替换导致语气错乱
-        s = re.sub(r"候选人(的)", r"你的\1", s)
-        s = re.sub(r"候选人", "你", s)
-        s = re.sub(r"面试者(的)", r"你的\1", s)
-        s = re.sub(r"面试者", "你", s)
-        return s
+        """保留评估原始人称：报告统一使用第三人称（候选人）。"""
+        return str(text or "")
 
     lines: list[str] = [
         "# 模拟面试评估报告",

@@ -7,6 +7,7 @@ from typing import Any
 
 from app.services.llm_provider import try_create_deepseek_model
 from app.services.resume_text import format_resume_for_prompt
+from app.prompts.answer_eval import build_single_answer_eval_prompt, single_answer_eval_instructions
 
 _answer_agent: Any = None
 
@@ -26,7 +27,7 @@ def _get_agent() -> Any:
         _answer_agent = Agent(
             name="AnswerEvaluator",
             model=model,
-            instructions="你是面试评估助手，只输出合法 JSON，不要 Markdown。",
+            instructions=single_answer_eval_instructions(),
             tools=[],
         )
         return _answer_agent
@@ -71,34 +72,14 @@ def evaluate_single_answer_sync(
             "phase": phase,
         }
     resume_text = format_resume_for_prompt(resume)
-    prompt = f"""面试官类型：{agent_label}
-环节：{phase}
-
-岗位描述：
-{jd[:1500]}
-
-简历摘要：
-{resume_text[:2000]}
-
-问题：
-{question}
-
-你的回答：
-{answer}
-
-请输出 JSON（不要其他文字）。除复盘用字段外，仍需保留要点与建议：
-
-写作口径要求：JSON 内所有文字字段的评价/建议必须面向第二人称“你/你的/你在...”，不要使用“候选人/面试者”作主语。
-{{
-  "summary": "回答要点概括（中文）",
-  "strengths": "亮点",
-  "gaps": "不足或风险点",
-  "suggestions": "可操作的改进建议",
-  "score_0_100": 本题 0-100 分,
-  "answer_summary": "用户回答的简洁摘要（用于终局报告，1-3 句）",
-  "improvement_suggestion": "针对本题的具体优化建议（可与 suggestions 互补，报告逐题展示用）",
-  "eval_merge": "结合现场回答与上述判断的一句话综合结论"
-}}"""
+    prompt = build_single_answer_eval_prompt(
+        agent_label=agent_label,
+        phase=phase,
+        jd=jd,
+        resume_text=resume_text,
+        question=question,
+        answer=answer,
+    )
     try:
         r = agent.run(prompt)
         data = _parse_json(r.content or "{}")
