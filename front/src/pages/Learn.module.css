@@ -1,123 +1,727 @@
+/* 学习页：与设计稿一致（#f5f3ef 内容区，无假手机框；底栏由 Layout 提供） */
+
 .page {
-  padding: 16px;
-  padding-bottom: 100px;
+  width: 100%;
   max-width: 480px;
   margin: 0 auto;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #f5f3ef;
+  font-family: -apple-system, 'PingFang SC', 'Segoe UI', system-ui, sans-serif;
+  font-size: 16px;
 }
 
-.header {
-  padding: 4px 0 14px;
+.pageBody {
+  flex: 1;
+  padding: 12px 18px 28px;
+  padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
 }
 
-.title {
-  font-size: 24px;
-  font-weight: 500;
-  color: var(--text-h);
-  margin: 0;
-  letter-spacing: -0.3px;
+/* 顶部分类：下划线指示选中，非按钮胶囊 */
+.tabsShell {
+  margin: 0 -18px 24px;
+  padding: 0 18px;
+  border-bottom: 1px solid rgba(26, 26, 26, 0.08);
 }
 
 .tabs {
   display: flex;
-  gap: 8px;
-  margin-bottom: 24px;
-  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: stretch;
+  width: 100%;
+  margin-bottom: -1px;
 }
 
 .tab,
 .tabActive {
-  padding: 7px 14px;
-  border-radius: 20px;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  font-size: 13px;
-  color: var(--text);
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 4px 4px 14px;
+  margin: 0;
+  background: none;
+  border: none;
+  border-radius: 0;
+  font-size: 15px;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  text-align: center;
   cursor: pointer;
-  transition: all 0.15s;
+  font-family: inherit;
+  border-bottom: 2px solid transparent;
+  transition:
+    color 0.22s ease,
+    border-color 0.22s ease;
+}
+
+.tab {
+  color: #9a9690;
+  font-weight: 500;
+}
+
+.tab:hover {
+  color: #5c5854;
 }
 
 .tabActive {
-  background: var(--accent-bg);
-  border-color: var(--accent-border);
-  color: var(--accent);
+  color: #1a1a1a;
+  font-weight: 600;
+  border-bottom-color: #1a1a1a;
 }
 
-.section {
-  margin-bottom: 24px;
+.tab:focus-visible,
+.tabActive:focus-visible {
+  outline: 2px solid rgba(26, 26, 26, 0.22);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+.tabPanel {
+  animation: learnFadeIn 0.2s ease;
+}
+
+@keyframes learnFadeIn {
+  from {
+    opacity: 0.85;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .sectionTitle {
   font-size: 15px;
-  font-weight: 500;
-  color: var(--text-h);
-  margin: 0 0 14px;
+  font-weight: 700;
+  color: #1a1a1a;
+  margin-bottom: 12px;
 }
 
+/* ── 横滑大卡 ── */
+.featuredScroll {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 22px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.featuredScroll::-webkit-scrollbar {
+  display: none;
+}
+
+.featCard {
+  flex-shrink: 0;
+  width: 195px;
+  border-radius: 20px;
+  padding: 18px 16px;
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+  text-align: left;
+  border: none;
+  font: inherit;
+  box-sizing: border-box;
+}
+
+.featCard::before {
+  content: '';
+  position: absolute;
+  top: -30px;
+  right: -30px;
+  width: 100px;
+  height: 100px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+  pointer-events: none;
+}
+
+.featBg_dark1 {
+  background: #1a1a1a;
+}
+
+.featBg_dark2 {
+  background: #2c2c2c;
+}
+
+.featBg_light {
+  background: #fff;
+}
+
+.featBg_light::before {
+  background: rgba(0, 0, 0, 0.03);
+}
+
+.fcTag {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 6px;
+  margin-bottom: 10px;
+}
+
+.fcTagDark {
+  background: rgba(255, 255, 255, 0.15);
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.fcTagLight {
+  background: #f0ede8;
+  color: #888;
+}
+
+.fcTitle {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.45;
+  margin-bottom: 14px;
+  color: #fff;
+}
+
+.fcTitleOnLight {
+  color: #1a1a1a;
+}
+
+.fcMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.fcCount {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.fcCountLight {
+  color: #bbb;
+}
+
+.fcBtn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+}
+
+.fcBtnOnLight {
+  background: #1a1a1a;
+  color: #fff;
+}
+
+/* ── 课程列表 ── */
 .courseList {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
+  margin-bottom: 22px;
 }
 
 .courseCard {
+  background: #fff;
+  border-radius: 18px;
+  padding: 14px 16px;
   display: flex;
-  gap: 12px;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg);
-  transition: box-shadow 0.15s, border-color 0.15s;
+  align-items: center;
+  gap: 14px;
   cursor: pointer;
+  border: none;
+  font: inherit;
+  text-align: left;
+  width: 100%;
+  box-sizing: border-box;
 }
 
-.courseCard:hover {
-  box-shadow: var(--shadow);
-  border-color: var(--accent-border);
+.courseCard:active {
+  opacity: 0.96;
 }
 
-.courseCover {
-  width: 56px;
-  height: 56px;
-  border-radius: 10px;
+.courseIcon {
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  background: #f0ede8;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
 
-.courseCoverText {
-  font-size: 12px;
-  font-weight: 500;
-  color: rgba(255, 255, 255, 0.85);
-}
-
-.courseCover.purple {
-  background: linear-gradient(135deg, #7c3aed, #a78bfa);
-}
-
-.courseCover.teal {
-  background: linear-gradient(135deg, #0d9488, #14b8a6);
-}
-
-.courseCover.blue {
-  background: linear-gradient(135deg, #3b82f6, #60a5fa);
-}
-
 .courseInfo {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 4px;
+  flex: 1;
   min-width: 0;
 }
 
 .courseTitle {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-h);
+  font-size: 15px;
+  font-weight: 600;
+  color: #1a1a1a;
+  margin-bottom: 4px;
+  line-height: 1.4;
+}
+
+.courseMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
 }
 
 .courseCount {
+  font-size: 13px;
+  color: #bbb;
+}
+
+.ctag {
   font-size: 12px;
-  color: var(--text);
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+
+.ctagHot {
+  background: #fff0ee;
+  color: #e05a3a;
+}
+
+.ctagNew {
+  background: #f0ede8;
+  color: #888;
+}
+
+.ctagDone {
+  background: #e8f5e9;
+  color: #2e7d32;
+}
+
+.progWrap {
+  height: 3px;
+  background: #f0ede8;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.prog {
+  height: 100%;
+  background: #1a1a1a;
+  border-radius: 2px;
+}
+
+.courseArrow {
+  font-size: 20px;
+  color: #ddd;
+  flex-shrink: 0;
+}
+
+/* ── 每日一题 ── */
+.dailyCard {
+  background: #fff;
+  border-radius: 20px;
+  padding: 18px;
+  margin-bottom: 4px;
+}
+
+.dailyHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.dailyTitle {
+  font-size: 16px;
+  font-weight: 700;
+  color: #1a1a1a;
+}
+
+.dailyBadge {
+  font-size: 11px;
+  font-weight: 600;
+  color: #fff;
+  background: #1a1a1a;
+  padding: 3px 10px;
+  border-radius: 20px;
+}
+
+.dailyQ {
+  font-size: 15px;
+  color: #444;
+  line-height: 1.65;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  background: #f8f6f3;
+  border-radius: 12px;
+}
+
+.dailyFooter {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dailyDiff {
+  font-size: 13px;
+  color: #bbb;
+}
+
+.dailyBtn {
+  background: #1a1a1a;
+  color: #fff;
+  border: none;
+  border-radius: 10px;
+  padding: 9px 18px;
+  font-size: 14px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.dailyBtn:active {
+  opacity: 0.9;
+}
+
+/* ── 面试技巧 ── */
+.tipList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.tipCard {
+  background: #fff;
+  border-radius: 18px;
+  padding: 16px 18px;
+  cursor: pointer;
+  border: none;
+  font: inherit;
+  text-align: left;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.tipCard:active {
+  opacity: 0.96;
+}
+
+.tipTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.tipTitle {
+  font-size: 16px;
+  font-weight: 600;
+  color: #1a1a1a;
+  line-height: 1.4;
+  flex: 1;
+}
+
+.tipNum {
+  font-size: 22px;
+  font-weight: 800;
+  color: #f0ede8;
+  margin-left: 10px;
+  flex-shrink: 0;
+  line-height: 1;
+}
+
+.tipDesc {
+  font-size: 14px;
+  color: #bbb;
+  line-height: 1.6;
+  margin-bottom: 10px;
+}
+
+.tipFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tipTag {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: #f0ede8;
+  color: #888;
+}
+
+.tipRead {
+  font-size: 13px;
+  color: #ccc;
+}
+
+/* ── 算法专题 ── */
+.algoGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.algoCard {
+  background: #fff;
+  border-radius: 18px;
+  padding: 16px 14px;
+  cursor: pointer;
+  border: none;
+  font: inherit;
+  text-align: left;
+  box-sizing: border-box;
+}
+
+.algoCard:active {
+  opacity: 0.96;
+}
+
+.algoIcon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: #ebe8e2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 10px;
+  color: #5c5650;
+}
+
+.algoName {
+  font-size: 15px;
+  font-weight: 700;
+  color: #1a1a1a;
+  margin-bottom: 3px;
+}
+
+.algoCount {
+  font-size: 13px;
+  color: #bbb;
+  margin-bottom: 10px;
+}
+
+.algoProgWrap {
+  height: 3px;
+  background: #f0ede8;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.algoProg {
+  height: 100%;
+  background: #1a1a1a;
+  border-radius: 2px;
+}
+
+/* ── 系统设计 ── */
+.designCard {
+  background: #1a1a1a;
+  border-radius: 20px;
+  padding: 20px 18px;
+  margin-bottom: 10px;
+  cursor: pointer;
+  position: relative;
+  overflow: hidden;
+  border: none;
+  font: inherit;
+  text-align: left;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.designCard::before {
+  content: '';
+  position: absolute;
+  top: -40px;
+  right: -40px;
+  width: 130px;
+  height: 130px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.04);
+  pointer-events: none;
+}
+
+.designCardLight {
+  background: #fff;
+}
+
+.designCardLight::before {
+  display: none;
+}
+
+.designCardDarkAlt {
+  background: #2c2c2c;
+}
+
+.designCardDarkAlt::before {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.designTag {
+  display: inline-block;
+  font-size: 9px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 6px;
+  margin-bottom: 10px;
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.designCardLight .designTag {
+  background: #f0ede8;
+  color: #888;
+}
+
+.designTitle {
+  font-size: 17px;
+  font-weight: 700;
+  color: #fff;
+  margin-bottom: 6px;
+}
+
+.designCardLight .designTitle {
+  color: #1a1a1a;
+}
+
+.designDesc {
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.45);
+  line-height: 1.6;
+  margin-bottom: 14px;
+}
+
+.designCardLight .designDesc {
+  color: #bbb;
+}
+
+.designFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.designCount {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.35);
+}
+
+.designCardLight .designCount {
+  color: #bbb;
+}
+
+.designBtn {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1a1a1a;
+  background: #fff;
+  padding: 5px 14px;
+  border-radius: 20px;
+  flex-shrink: 0;
+}
+
+.designCardLight .designBtn {
+  background: #1a1a1a;
+  color: #fff;
+}
+
+.designCard:active,
+.featCard:active {
+  opacity: 0.95;
+}
+
+@media (prefers-color-scheme: dark) {
+  .page {
+    background: #232220;
+  }
+
+  .sectionTitle {
+    color: #f0ebe4;
+  }
+
+  .tabsShell {
+    border-bottom-color: rgba(240, 235, 228, 0.12);
+  }
+
+  .tab {
+    color: #78736e;
+  }
+
+  .tab:hover {
+    color: #b8b3ac;
+  }
+
+  .tabActive {
+    color: #f0ebe4;
+    border-bottom-color: #f0ebe4;
+  }
+
+  .tab:focus-visible,
+  .tabActive:focus-visible {
+    outline-color: rgba(240, 235, 228, 0.35);
+  }
+
+  .courseCard,
+  .dailyCard,
+  .tipCard,
+  .algoCard {
+    background: #2e2c29;
+  }
+
+  .courseTitle,
+  .dailyTitle,
+  .tipTitle,
+  .algoName {
+    color: #f0ebe4;
+  }
+
+  .courseIcon,
+  .algoIcon {
+    background: #3a3835;
+    color: #b8b3ac;
+  }
+
+  .featBg_light {
+    background: #2e2c29;
+  }
+
+  .fcTitleOnLight {
+    color: #f0ebe4;
+  }
+
+  .fcCountLight {
+    color: #8a8580;
+  }
+
+  .designCardLight {
+    background: #2e2c29;
+  }
+
+  .designCardLight .designTitle {
+    color: #f0ebe4;
+  }
+
+  .designCardLight .designDesc {
+    color: #a8a29e;
+  }
+
+  .dailyQ {
+    background: #3a3835;
+    color: #d6d0c8;
+  }
 }

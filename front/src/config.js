@@ -28,6 +28,8 @@ export const ROUTES = {
   LEARN: '/learn',
   MY: '/my',
   JOB_MANAGEMENT: '/my/jobs',
+  /** 预设「后端开发工程师」静态展示（非编辑） */
+  JOB_STATIC_BACKEND: '/my/jobs/static/backend',
   EDIT_JOB: '/my/jobs/edit',
   EDIT_JOB_ID: '/my/jobs/edit/:id',
   INTERVIEW_RECORDS: '/my/records',

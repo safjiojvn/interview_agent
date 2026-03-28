@@ -15,8 +15,6 @@ import { uploadResume } from '../api/resume';
 import { parsePDFLocal, parseDOCX } from '../utils/resumeParserSimple';
 import styles from './EditJob.module.css';
 
-console.log('[EditJob] 模块加载成功');
-
 const ACCEPTED_FILE_TYPES = ['.pdf', '.doc', '.docx', '.jpg', '.jpeg', '.png'];
 
 function isPdfFile(f) {
@@ -38,7 +36,6 @@ export function EditJob() {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
 
-  // 每次挂载或 id 变化时，从 storage 读取最新数据填入表单
   useEffect(() => {
     if (isNew) {
       setTitle('');
@@ -53,7 +50,6 @@ export function EditJob() {
     setResumeFile(null);
   }, [id, isNew]);
 
-  // 光标位置修复
   const descRef = useRef(null);
   const handleDescChange = (e) => {
     const el = e.target;
@@ -69,7 +65,6 @@ export function EditJob() {
 
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
-    console.log('[EditJob] handleFileChange called, file:', file);
     if (!file) return;
     setError('');
     setResumeFile(file);
@@ -103,11 +98,9 @@ export function EditJob() {
       }
     }
 
-    // ── 简历处理：新流程 ──────────────────────────────────────────────
     if (resumeFile && savedJobId) {
       setUploading(true);
       try {
-        // 步骤1：前端本地解析
         let parsedText = '';
         let parsedData = {};
         try {
@@ -123,13 +116,10 @@ export function EditJob() {
             parsedText = result.parsedText;
             parsedData = result.parsedData;
           }
-          console.log('[EditJob] 本地解析成功:', parsedData);
         } catch (parseErr) {
-          console.warn('[EditJob] 本地解析失败，仅保存文件:', parseErr.message);
+          console.warn('[EditJob] 本地解析失败:', parseErr?.message);
         }
 
-        // 步骤2：存 IndexedDB（保存原始文件）
-        // 注意：IndexedDB 可能因权限/配额/环境失败，此时仍需继续走后续步骤（至少保存 localStorage 让 UI 展示）
         let blobId = `resume_${savedJobId}_${Date.now()}`;
         let fileName = resumeFile.name;
         let fileType = resumeFile.type;
@@ -140,33 +130,25 @@ export function EditJob() {
           fileName = saved.fileName;
           fileType = saved.fileType;
           fileSize = saved.fileSize;
-          console.log('[EditJob] IndexedDB 保存完成, blobId:', blobId);
         } catch (idbErr) {
-          console.warn('[EditJob] IndexedDB 保存失败（将继续上传并仅本地展示）:', idbErr?.message || idbErr);
+          console.warn('[EditJob] IndexedDB:', idbErr?.message || idbErr);
         }
 
-        // 步骤3：上传到后端解析（当前后端仅支持 PDF）
         try {
           if (isPdfFile(resumeFile)) {
             const serverResp = await uploadResume(resumeFile);
-            console.log('[EditJob] 后端上传成功:', serverResp);
-            // 优先使用后端结构化结果，提升后续面试质量
             if (serverResp?.structured_resume) {
               parsedData = serverResp.structured_resume;
             }
             if (typeof serverResp?.raw_text === 'string' && serverResp.raw_text.trim()) {
               parsedText = serverResp.raw_text;
             }
-          } else {
-            console.log('[EditJob] 非 PDF 文件，跳过后端上传解析');
           }
         } catch (uploadErr) {
-          // 后端不可用时仍不阻断保存，但给出明确提示
-          console.warn('[EditJob] 后端上传失败（文件已存本地）:', uploadErr.message);
+          console.warn('[EditJob] 后端上传:', uploadErr?.message);
           setError(`后端上传失败：${uploadErr.message}`);
         }
 
-        // 步骤4：同步 localStorage（解析结果，供面试页读取）
         saveResume(savedJobId, {
           id: blobId,
           fileName,
@@ -176,9 +158,8 @@ export function EditJob() {
           parsedData,
           parsedText,
         });
-
       } catch (err) {
-        console.error('[EditJob] handleSave error:', err);
+        console.error('[EditJob] handleSave', err);
         setError(err.message || '简历保存失败');
         setUploading(false);
         return;
@@ -221,10 +202,7 @@ export function EditJob() {
         />
         <div className={styles.field}>
           <label className={styles.label}>简历上传</label>
-          <label
-            className={resumeFile ? styles.uploadBtnFilled : styles.uploadBtn}
-            onClick={() => console.log('[EditJob] label clicked')}
-          >
+          <label className={resumeFile ? styles.uploadBtnFilled : styles.uploadBtn}>
             <input
               type="file"
               accept={ACCEPTED_FILE_TYPES.join(',')}

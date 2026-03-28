@@ -1,7 +1,8 @@
 .page {
-  padding: 0 16px 100px;
+  padding: 0 16px calc(28px + env(safe-area-inset-bottom, 0px));
   max-width: 480px;
   margin: 0 auto;
+  box-sizing: border-box;
 }
 
 .form {
@@ -56,13 +57,6 @@
 .uploadBtnFilled {
   border-style: solid;
   border-color: var(--accent-border);
-}
-
-.uploadIcon {
-  font-size: 24px;
-  font-weight: 300;
-  color: #bbb;
-  line-height: 1;
 }
 
 .uploadText {

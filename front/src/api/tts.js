@@ -32,7 +32,7 @@ export async function generateTTS(text, pressureMode = 'normal') {
 
   try {
     console.log(`[TTS] pressure=${pressureMode}, 请求后端 TTS...`);
-    const resp = await fetch(`/api/tts?text=${encodeURIComponent(text)}&mode=${pressureMode}`, {
+    const resp = await fetch(`/api/tts/?text=${encodeURIComponent(text)}&mode=${pressureMode}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
     });
@@ -62,23 +62,45 @@ export async function generateTTS(text, pressureMode = 'normal') {
 export function speakWithBrowserTTS(text, { onStart, onEnd, onError }, pressureMode = 'normal') {
   cancelSpeechSynthesis();
 
-  const utter = new SpeechSynthesisUtterance(text);
-  const voices = speechSynthesis.getVoices();
-  const zhVoice = voices.find((v) => v.lang.includes('zh'));
-  if (zhVoice) utter.voice = zhVoice;
-  utter.lang = 'zh-CN';
+  const run = () => {
+    const utter = new SpeechSynthesisUtterance(text);
+    const voices = speechSynthesis.getVoices();
+    const zhVoice = voices.find((v) => v.lang.includes('zh'));
+    if (zhVoice) utter.voice = zhVoice;
+    utter.lang = 'zh-CN';
 
-  const rateMap = { gentle: 0.7, normal: 1.0, stress: 1.3 };
-  const pitchMap = { gentle: 0.85, normal: 1.0, stress: 1.15 };
-  utter.rate = rateMap[pressureMode] ?? 1.0;
-  utter.pitch = pitchMap[pressureMode] ?? 1.0;
+    const rateMap = { gentle: 0.7, normal: 1.0, stress: 1.3 };
+    const pitchMap = { gentle: 0.85, normal: 1.0, stress: 1.15 };
+    utter.rate = rateMap[pressureMode] ?? 1.0;
+    utter.pitch = pitchMap[pressureMode] ?? 1.0;
 
-  utter.onstart = onStart;
-  utter.onend = onEnd;
-  utter.onerror = (e) => {
-    if (e.error !== 'canceled') onError?.(e);
+    utter.onstart = onStart;
+    utter.onend = onEnd;
+    utter.onerror = (e) => {
+      const code = e.error || '';
+      if (code === 'canceled' || code === 'interrupted') return;
+      onError?.(e);
+    };
+
+    speechSynthesis.speak(utter);
   };
 
-  speechSynthesis.speak(utter);
-  return utter;
+  if (typeof speechSynthesis === 'undefined') {
+    onError?.(new Error('speechSynthesis unavailable'));
+    return;
+  }
+
+  let started = false;
+  const runOnce = () => {
+    if (started) return;
+    started = true;
+    run();
+  };
+
+  if (speechSynthesis.getVoices().length > 0) {
+    runOnce();
+  } else {
+    speechSynthesis.addEventListener('voiceschanged', runOnce, { once: true });
+    setTimeout(runOnce, 280);
+  }
 }

@@ -2,11 +2,11 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { Layout } from './components/Layout';
 import { ROUTES } from './config';
-
 import { Home } from './pages/Home';
 import { Learn } from './pages/Learn';
 import { My } from './pages/My';
 import { JobManagement } from './pages/JobManagement';
+import { PresetJobStaticBackend } from './pages/PresetJobStaticBackend';
 import { EditJob } from './pages/EditJob';
 import { InterviewRecords } from './pages/InterviewRecords';
 import { MyCollections } from './pages/MyCollections';
@@ -23,6 +23,7 @@ export default function App() {
             <Route path={ROUTES.LEARN.slice(1)} element={<Learn />} />
             <Route path={ROUTES.MY.slice(1)} element={<My />} />
             <Route path={ROUTES.JOB_MANAGEMENT.slice(1)} element={<JobManagement />} />
+            <Route path={ROUTES.JOB_STATIC_BACKEND.slice(1)} element={<PresetJobStaticBackend />} />
             <Route path={ROUTES.EDIT_JOB.slice(1)} element={<EditJob />} />
             <Route path={ROUTES.EDIT_JOB_ID.slice(1)} element={<EditJob />} />
             <Route path={ROUTES.INTERVIEW_RECORDS.slice(1)} element={<InterviewRecords />} />

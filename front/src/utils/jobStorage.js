@@ -70,6 +70,14 @@ export function getAllJobs() {
 }
 
 // 根据 ID 获取岗位（优先找自定义克隆体，找不到再找原始预设）
+/** 是否为预设「后端开发工程师」或其克隆（点击岗位管理时进入静态展示页，不进入编辑） */
+export function isBackendPresetJob(job) {
+  if (!job) return false;
+  if (job.id === 'backend') return true;
+  if (job.originalId === 'backend') return true;
+  return false;
+}
+
 export function getJobById(jobId) {
   const customJobs = getCustomJobsRaw();
   // 先在自定义中找（克隆体优先）
