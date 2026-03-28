@@ -5,7 +5,15 @@
 一个独立的 FastAPI 微服务，用于：
 
 - **分片 ASR（伪实时）**：`POST /asr/chunk`
+- **完整音频转写**：`POST /asr/transcribe`
 - **情绪分析占位（假的，用于 Demo）**：`POST /emotion/analyze`
+
+## 核心优化
+
+1. **音频预处理**：自动 DC offset 校正、自动增益控制（AGC）
+2. **WAV 格式转换**：FunASR 对 WAV 格式识别效果更好
+3. **VAD + 标点模型**：启用语音活动检测和标点恢复，提升准确率
+4. **临时文件策略**：使用临时 WAV 文件确保跨平台稳定性
 
 ## 环境要求
 
@@ -83,6 +91,8 @@ python -m uvicorn main:app --host 0.0.0.0 --port 8001
 
 - 非最后一片：返回 `partial_text`
 - 最后一片：返回 `final_text`，并清理该 session
+- `speech_rate`：语速（字数/秒）
+- `duration_seconds`：音频时长（秒）
 
 示例（PowerShell）：
 
@@ -90,7 +100,28 @@ python -m uvicorn main:app --host 0.0.0.0 --port 8001
 curl.exe -X POST "http://127.0.0.1:8001/asr/chunk" -F "session_id=test-audio-1" -F "seq=0" -F "is_last=true" -F "file=@test.pcm"
 ```
 
-### 2) 情绪分析（占位，假的）
+### 2) 完整音频转写
+
+`POST /asr/transcribe`（`multipart/form-data`）
+
+字段：
+
+- `file`：音频文件（支持 PCM、WAV、MP3）
+- `use_enhanced`：是否使用增强模式（默认 true）
+
+返回：
+
+- `text`：转写文本
+- `speech_rate`：语速（字数/秒）
+- `duration_seconds`：音频时长（秒）
+
+示例（PowerShell）：
+
+```powershell
+curl.exe -X POST "http://127.0.0.1:8001/asr/transcribe" -F "file=@test.wav"
+```
+
+### 3) 情绪分析（占位，假的）
 
 `POST /emotion/analyze`（`application/json`）
 
@@ -111,6 +142,54 @@ curl.exe -X POST "http://127.0.0.1:8001/emotion/analyze" -H "Content-Type: appli
 
 ```json
 {"audio_session_id":"test-audio-1","emotion_label":"nervous","emotion_confidence":0.82}
+```
+
+## 常见问题排查
+
+### 1. 识别结果与说话内容完全不相关
+
+可能原因：
+
+1. **音频格式问题**：确保前端发送的是正确的 PCM 格式（pcm_s16le、16kHz、mono）
+2. **采样率不匹配**：检查前端录音时设置的采样率是否为 16000
+3. **音频编码错误**：检查浏览器录音 API 返回的数据格式
+
+前端调试建议：
+
+```javascript
+// 在开始录音前检查音频格式
+audioContext = new AudioContext({ sampleRate: 16000 });
+const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+const source = audioContext.createMediaStreamSource(stream);
+const processor = audioContext.createScriptProcessor(4096, 1, 1);
+console.log('录音上下文采样率:', audioContext.sampleRate); // 应该是 16000
+```
+
+### 2. 识别结果有乱码或符号
+
+原因：FunASR 在中文识别时可能返回带空格的文本，规范化处理会移除多余空格。
+
+### 3. 识别延迟过高
+
+建议：
+
+- 使用分片传输（`/asr/chunk`）而非一次性传输
+- 减少分片大小（建议 500ms-1s）
+- 如需更快响应，可考虑使用流式 API
+
+### 4. 某些专业词汇识别不准
+
+可以添加自定义热词：
+
+```python
+# 在 get_asr_model() 中添加
+_asr_model = AutoModel(
+    model="paraformer-zh",
+    vad_model="fsmn-vad",
+    punc_model="ct-punc",
+    hotword="Python 微服务 分布式 缓存",
+    device=device,
+)
 ```
 
 ## 与 B 的对接方式

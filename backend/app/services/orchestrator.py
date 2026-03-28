@@ -30,10 +30,10 @@ from app.services.technical_agent import (
     polish_rag_question as tech_polish_rag,  # 润色RAG问题
 )
 #问题数量设置
-TECH_RAG_COUNT = 2       # 技术RAG问题数量
-TECH_PROJECT_ROUNDS = 3  # 技术深挖轮数
-BEH_RAG_COUNT = 2       # 行为RAG问题数量
-BEH_STORY_ROUNDS = 3    # 行为情景轮数
+TECH_RAG_COUNT = 1       # 技术RAG问题数量
+TECH_PROJECT_ROUNDS = 1  # 技术深挖轮数
+BEH_RAG_COUNT = 1       # 行为RAG问题数量
+BEH_STORY_ROUNDS = 1    # 行为情景轮数
 
 #面试阶段枚举
 class InterviewPhase(str, Enum):
