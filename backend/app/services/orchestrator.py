@@ -18,6 +18,7 @@ from app.services.behavioral_agent import (
 )
 from app.services.llm_provider import LLM_NOT_CONFIGURED_HINT #LLM未配置时的提示信息
 from app.services.question_repository import (
+    extract_tech_stack_keywords,
     retrieve_behavioral_questions,
     retrieve_technical_questions,
 )
@@ -27,6 +28,7 @@ from app.services.technical_agent import (
     SELF_INTRO_PROMPT,
     generate_project_grilling_question,  # 生成项目追问
     opening_message,  # 开场白
+    generate_tech_stack_question,  # 题库不足兜底题
     polish_rag_question as tech_polish_rag,  # 润色RAG问题
 )
 #问题数量设置
@@ -273,11 +275,9 @@ def create_session(
     )
     _sessions[sid] = session
 
-    #如果技术题库为空，抛出异常。!!!这里需要修改为如果技术题库为空，则大模型自己围绕技术栈出一些题目
-    if not tech_pool:
-        raise RuntimeError("技术题库为空，无法开始面试。")
+    # 如果技术题库不足（甚至为空），后续在技术 RAG 阶段会用技术栈兜底生成通用题目。
 
-    opener = opening_message(jd, resume)
+    opener = opening_message(jd, resume, pressure_mode=mode)
     combined = f"{opener.rstrip()}{SELF_INTRO_PROMPT}".strip()
 
     session.add_qa(
@@ -326,8 +326,25 @@ def submit_answer_and_next_question(
     if session.phase == InterviewPhase.SELF_INTRO:
         session.phase = InterviewPhase.TECH_RAG
         idx = 0
-        base = session.tech_rag_pool[idx]
-        q = tech_polish_rag(session.jd, session.resume, base, index_one_based=idx + 1)
+        if idx < len(session.tech_rag_pool):
+            base = session.tech_rag_pool[idx]
+            q = tech_polish_rag(
+                session.jd,
+                session.resume,
+                base,
+                index_one_based=idx + 1,
+                pressure_mode=session.pressure_mode,
+            )
+        else:
+            # 技术题库抽取不足：使用技术栈生成兜底通用题目
+            tech_keywords = extract_tech_stack_keywords(session.jd, session.resume)
+            q = generate_tech_stack_question(
+                session.jd,
+                session.resume,
+                tech_keywords,
+                index_one_based=idx + 1,
+                pressure_mode=session.pressure_mode,
+            )
         session.add_qa(
             q,
             meta={
@@ -338,15 +355,33 @@ def submit_answer_and_next_question(
             },
         )
         session.tech_rag_asked = 1
+
         return _last_question(session), False, None, _response_meta()
 
 	#技术RAG阶段：如果未达到数量要求，从池中取下一个问题。
 
     if session.phase == InterviewPhase.TECH_RAG:
-        if session.tech_rag_asked < TECH_RAG_COUNT and session.tech_rag_asked < len(session.tech_rag_pool):
+        if session.tech_rag_asked < TECH_RAG_COUNT:
             idx = session.tech_rag_asked
-            base = session.tech_rag_pool[idx]
-            q = tech_polish_rag(session.jd, session.resume, base, index_one_based=idx + 1)
+            if idx < len(session.tech_rag_pool):
+                base = session.tech_rag_pool[idx]
+                q = tech_polish_rag(
+                    session.jd,
+                    session.resume,
+                    base,
+                    index_one_based=idx + 1,
+                    pressure_mode=session.pressure_mode,
+                )
+            else:
+                # 题库不足：补齐通用技术题
+                tech_keywords = extract_tech_stack_keywords(session.jd, session.resume)
+                q = generate_tech_stack_question(
+                    session.jd,
+                    session.resume,
+                    tech_keywords,
+                    index_one_based=idx + 1,
+                    pressure_mode=session.pressure_mode,
+                )
             session.add_qa(
                 q,
                 meta={
@@ -357,8 +392,9 @@ def submit_answer_and_next_question(
                 },
             )
             session.tech_rag_asked += 1
+
             return _last_question(session), False, None, _response_meta()
-		## RAG阶段完成，切换到项目深挖阶段
+        # RAG阶段完成，切换到项目深挖阶段
         session.phase = InterviewPhase.TECH_PROJECT
         session.tech_project_round = 1
         hist = _compact_history(session)
@@ -367,6 +403,7 @@ def submit_answer_and_next_question(
             session.resume,
             hist,
             round_one_based=session.tech_project_round,
+            pressure_mode=session.pressure_mode,
         )
         if not q.strip():
             raise RuntimeError(f"无法生成项目深挖问题。{LLM_NOT_CONFIGURED_HINT}")
@@ -391,6 +428,7 @@ def submit_answer_and_next_question(
                 session.resume,
                 hist,
                 round_one_based=session.tech_project_round,
+                pressure_mode=session.pressure_mode,
             )
             if not q.strip():
                 raise RuntimeError(f"无法生成项目深挖问题。{LLM_NOT_CONFIGURED_HINT}")
@@ -408,7 +446,7 @@ def submit_answer_and_next_question(
         # # 技术面试完成，切换到行为面试
         session.phase = InterviewPhase.BEH_RAG
         session.beh_rag_asked = 0
-        trans = transition_from_technical(session.jd, session.resume)
+        trans = transition_from_technical(session.jd, session.resume, pressure_mode=session.pressure_mode)
         trans = strip_leading_greeting(normalize_question_text(trans))
         if not session.beh_rag_pool:
 			# 无行为RAG题库，直接进入情景故事
@@ -420,6 +458,7 @@ def submit_answer_and_next_question(
                 session.resume,
                 hist,
                 round_one_based=session.beh_story_round,
+                pressure_mode=session.pressure_mode,
             )
             q = strip_leading_greeting(normalize_question_text(q))
             combined = f"{trans.rstrip()}{q}".strip()
@@ -435,7 +474,13 @@ def submit_answer_and_next_question(
             return _last_question(session), False, None, _response_meta()
         # 有行为RAG题库，先问RAG问题
         first_b = session.beh_rag_pool[0]
-        q_beh = beh_polish_rag(session.jd, session.resume, first_b, index_one_based=1)
+        q_beh = beh_polish_rag(
+            session.jd,
+            session.resume,
+            first_b,
+            index_one_based=1,
+            pressure_mode=session.pressure_mode,
+        )
         q_beh = strip_leading_greeting(normalize_question_text(q_beh))
         combined = f"{trans.rstrip()}{q_beh}".strip()
         session.add_qa(
@@ -448,13 +493,20 @@ def submit_answer_and_next_question(
             },
         )
         session.beh_rag_asked = 1
+
         return _last_question(session), False, None, _response_meta()
     #行为RAG阶段：如果未达到数量要求，从池中取下一个问题。
     if session.phase == InterviewPhase.BEH_RAG:
         if session.beh_rag_asked < BEH_RAG_COUNT and session.beh_rag_asked < len(session.beh_rag_pool):
             idx = session.beh_rag_asked
             base = session.beh_rag_pool[idx]
-            q = beh_polish_rag(session.jd, session.resume, base, index_one_based=idx + 1)
+            q = beh_polish_rag(
+                session.jd,
+                session.resume,
+                base,
+                index_one_based=idx + 1,
+                pressure_mode=session.pressure_mode,
+            )
             session.add_qa(
                 q,
                 meta={
@@ -465,6 +517,7 @@ def submit_answer_and_next_question(
                 },
             )
             session.beh_rag_asked += 1
+
             return _last_question(session), False, None, _response_meta()
 		## RAG完成，切换到情景故事
         session.phase = InterviewPhase.BEH_STORY
@@ -475,6 +528,7 @@ def submit_answer_and_next_question(
             session.resume,
             hist,
             round_one_based=session.beh_story_round,
+            pressure_mode=session.pressure_mode,
         )
         if not q.strip():
             raise RuntimeError(f"无法生成情景追问。{LLM_NOT_CONFIGURED_HINT}")
@@ -498,6 +552,7 @@ def submit_answer_and_next_question(
                 session.resume,
                 hist,
                 round_one_based=session.beh_story_round,
+                pressure_mode=session.pressure_mode,
             )
             if not q.strip():
                 raise RuntimeError(f"无法生成情景追问。{LLM_NOT_CONFIGURED_HINT}")

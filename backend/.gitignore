@@ -50,6 +50,10 @@ htmlcov/
 .coverage
 .coverage.*
 .cache
+
+# 允许提交离线生成的技术关键词候选词文件（用于免去拉取方重复跑脚本）
+.cache/
+!.cache/tech_keyword_candidates.json
 nosetests.xml
 coverage.xml
 *.cover

@@ -11,6 +11,7 @@ openai>=1.0.0
 
 # 简历 PDF 解析
 pdfplumber>=0.10.0
+pypdf>=4.0.0  # pdfplumber 失败时的备选解析引擎（parser.py 会自动使用）
 
 # 报告内嵌雷达图
 matplotlib>=3.8.0
@@ -18,6 +19,9 @@ numpy>=1.26.0
 
 # 可选：HTTP 调试
 requests>=2.31.0
+markdown>=3.6
+weasyprint>=62.0
+xhtml2pdf>=0.2.17
 
 # 持久化（Postgres）
 psycopg[binary]>=3.1.0

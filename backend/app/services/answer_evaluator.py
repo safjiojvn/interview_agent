@@ -7,6 +7,7 @@ from typing import Any
 
 from app.services.llm_provider import try_create_deepseek_model
 from app.services.resume_text import format_resume_for_prompt
+from app.prompts.answer_eval import build_single_answer_eval_prompt, single_answer_eval_instructions
 
 _answer_agent: Any = None
 
@@ -26,7 +27,7 @@ def _get_agent() -> Any:
         _answer_agent = Agent(
             name="AnswerEvaluator",
             model=model,
-            instructions="你是面试评估助手，只输出合法 JSON，不要 Markdown。",
+            instructions=single_answer_eval_instructions(),
             tools=[],
         )
         return _answer_agent
@@ -57,75 +58,58 @@ def evaluate_single_answer_sync(
     agent = _get_agent()
     if agent is None:
         a = (answer or "").strip()
-        tail = "..." if len(a) > 300 else ""
+        evidence = (a[:120] + "...") if len(a) > 120 else a
         return {
-            "summary": "",
-            "strengths": "",
-            "gaps": "",
-            "suggestions": "（未配置 LLM，跳过单题评估）",
-            "score_0_100": None,
-            "answer_summary": (a[:300] + tail) if a else "",
-            "improvement_suggestion": "（未配置 LLM）",
-            "eval_merge": "",
+            "score": None,
+            "evaluation": "",
+            "improvement": "（未配置 LLM，无法生成优化建议）",
+            "evidence": evidence,
+            "dimension_scores": {},
             "agent": agent_label,
             "phase": phase,
         }
     resume_text = format_resume_for_prompt(resume)
-    prompt = f"""面试官类型：{agent_label}
-环节：{phase}
-
-岗位描述：
-{jd[:1500]}
-
-简历摘要：
-{resume_text[:2000]}
-
-问题：
-{question}
-
-候选人回答：
-{answer}
-
-请输出 JSON（不要其他文字）。除复盘用字段外，仍需保留要点与建议：
-{{
-  "summary": "回答要点概括（中文）",
-  "strengths": "亮点",
-  "gaps": "不足或风险点",
-  "suggestions": "可操作的改进建议",
-  "score_0_100": 本题 0-100 分,
-  "answer_summary": "用户回答的简洁摘要（用于终局报告，1-3 句）",
-  "improvement_suggestion": "针对本题的具体优化建议（可与 suggestions 互补，报告逐题展示用）",
-  "eval_merge": "结合现场回答与上述判断的一句话综合结论"
-}}"""
+    qtype = "technical" if (("technical" in (phase or "")) or ("技术" in (agent_label or ""))) else "behavioral"
+    prompt = build_single_answer_eval_prompt(
+        agent_label=agent_label,
+        phase=phase,
+        jd=jd,
+        resume_text=resume_text,
+        question=question,
+        answer=answer,
+        question_type=qtype,  # type: ignore[arg-type]
+    )
     try:
         r = agent.run(prompt)
         data = _parse_json(r.content or "{}")
-        sug = str(data.get("suggestions", ""))
-        imp = str(data.get("improvement_suggestion", "")) or sug
+        imp = str(data.get("improvement", "")) or str(data.get("improvement_suggestion", "")) or ""
+        score_val = data.get("score")
+        if score_val is None:
+            score_val = data.get("score_0_100")
+        dim_scores = data.get("dimension_scores")
+        dimension_scores = dim_scores if isinstance(dim_scores, dict) else {}
+        evidence = str(data.get("evidence", "")).strip()
+        if not evidence:
+            a = (answer or "").strip()
+            evidence = (a[:120] + "...") if len(a) > 120 else a
         return {
-            "summary": str(data.get("summary", "")),
-            "strengths": str(data.get("strengths", "")),
-            "gaps": str(data.get("gaps", "")),
-            "suggestions": sug,
-            "score_0_100": float(data["score_0_100"]) if data.get("score_0_100") is not None else None,
-            "answer_summary": str(data.get("answer_summary", "")),
-            "improvement_suggestion": imp,
-            "eval_merge": str(data.get("eval_merge", "")),
+            # 逐题复盘字段（新口径）
+            "score": float(score_val) if score_val is not None else None,
+            "evaluation": str(data.get("evaluation", "")),
+            "improvement": imp,
+            "evidence": evidence,
+            # 终局维度参考（非复盘字段）
+            "dimension_scores": dimension_scores,
             "agent": agent_label,
             "phase": phase,
         }
     except Exception as e:
-        a = (answer or "").strip()
-        tail = "..." if len(a) > 300 else ""
         return {
-            "summary": "",
-            "strengths": "",
-            "gaps": "",
-            "suggestions": f"单题评估失败: {e}",
-            "score_0_100": None,
-            "answer_summary": (a[:300] + tail) if a else "",
-            "improvement_suggestion": "",
-            "eval_merge": "",
+            "score": None,
+            "evaluation": "",
+            "improvement": "",
+            "evidence": "",
+            "dimension_scores": {},
             "agent": agent_label,
             "phase": phase,
         }

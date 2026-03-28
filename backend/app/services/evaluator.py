@@ -7,6 +7,7 @@ from typing import Any
 
 from app.services.llm_provider import LLM_NOT_CONFIGURED_HINT, try_create_deepseek_model
 from app.services.resume_text import format_resume_for_prompt
+from app.prompts.evaluator import build_final_report_prompt, evaluator_agent_instructions
 
 TECHNICAL_DIMS = [
     "language_core",#语言核心能力
@@ -42,7 +43,7 @@ def _init_evaluator_agent() -> Any:
         _evaluator_agent = Agent(
             name="FinalReportEvaluator",
             model=model,
-            instructions="你是一位专业的互联网行业面试评估专家，擅长从技术与非技术多维度评估候选人，并输出结构化 JSON。",
+            instructions=evaluator_agent_instructions(),
         )
         return _evaluator_agent
     except Exception:
@@ -80,24 +81,21 @@ def _build_interview_replay_from_async(answered_items: list[dict[str, Any]]) -> 
         a = item.get("answer") or ""
         raw_ev = item.get("async_evaluation")
         ev = raw_ev if isinstance(raw_ev, dict) else {}
-        score_raw = ev.get("score_0_100")
+        score_raw = ev.get("score")
+        if score_raw is None:
+            score_raw = ev.get("score_0_100")
         try:
             score = _clip_score(float(score_raw)) if score_raw is not None else 0.0
         except (TypeError, ValueError):
             score = 0.0
-        ans_sum = (ev.get("answer_summary") or "").strip()
-        if not ans_sum:
-            ans_sum = (a[:300] + "...") if len(a) > 300 else (a or "")
-        imp = (ev.get("improvement_suggestion") or ev.get("suggestions") or "").strip()
-        opt = (ev.get("eval_merge") or ev.get("summary") or "").strip()
+        imp = (ev.get("improvement") or ev.get("improvement_suggestion") or ev.get("suggestions") or "").strip()
         out.append(
             {
                 "question": q,
-                "answer_summary": ans_sum,
+                "answer": a,
                 "score": score,
-                "improvement_suggestion": imp,
-                "evaluation": str(ev.get("summary", "")),
-                "optimization_note": opt,
+                "improvement": imp,
+                "evaluation": str(ev.get("evaluation") or ev.get("summary") or ""),
             }
         )
     return out
@@ -120,72 +118,31 @@ def generate_interview_evaluation_llm(
         raise RuntimeError(f"评估 Agent 未初始化。{LLM_NOT_CONFIGURED_HINT}")
 
     resume_text = format_resume_for_prompt(resume)
-    link_line = f"\n简历链接：{resume_url}" if resume_url else ""
 
     interview_replay = _build_interview_replay_from_async(answered_items)
 
-    replay_summary = "\n".join(
-        f"题{i+1} 得分{item['score']} 摘要:{str(item['answer_summary'])[:80]}"
-        for i, item in enumerate(interview_replay)
+    replay_summary_lines: list[str] = []
+    for i, item in enumerate(answered_items):
+        ev_raw = item.get("async_evaluation")
+        ev = ev_raw if isinstance(ev_raw, dict) else {}
+        question = str(item.get("question") or "")[:120]
+        dim_scores = ev.get("dimension_scores")
+        dim_str = ""
+        if isinstance(dim_scores, dict) and dim_scores:
+            dim_str = f" 维度:{str(dim_scores)[:120]}"
+        score = ev.get("score") if ev.get("score") is not None else item.get("score", "")
+        key_points = str(ev.get("evaluation") or ev.get("summary") or "")[:80]
+        evidence = str(ev.get("evidence") or "")[:120]
+        replay_summary_lines.append(
+            f"题{i+1} 题目:{question} 得分:{score} 要点:{key_points} 依据:{evidence}{dim_str}"
+        )
+    replay_summary = "\n".join(replay_summary_lines)
+
+    report_prompt = build_final_report_prompt(
+        jd=jd,
+        resume_text=resume_text,
+        replay_summary=replay_summary,
     )
-
-    report_prompt = f"""你是一位互联网行业面试评估专家。请根据以下面试与复盘信息，输出：综合得分(0-100)、技术雷达五维度(0-10)、非技术雷达五维度(0-10)、各维度一句简评、总点评与综合提升建议。
-
-【岗位描述】
-{jd[:1500]}
-{link_line}
-
-【候选人简历】
-{resume_text[:2500]}
-
-【面试复盘摘要】
-{replay_summary}
-
-技术五维度（0-10 分）：语言核心(language_core)、数据结构与算法(data_structure_algorithm)、系统设计(system_design)、网络与并发(network_concurrency)、工程与工具(engineering_tools)。
-非技术五维度（0-10 分）：自我认知(self_awareness)、学习能力(learning_ability)、项目复盘(project_retrospective)、团队协作(teamwork)、抗压能力(stress_resistance)。
-
-请严格按照以下 JSON 格式输出，不要添加任何其他文字。ability_analysis 中每个 key 对应维度一句中文简评（勿写长文）。
-{{
-  "overall_score": 78.5,
-  "technical_radar": {{
-    "language_core": 7,
-    "data_structure_algorithm": 7,
-    "system_design": 6,
-    "network_concurrency": 6,
-    "engineering_tools": 7
-  }},
-  "non_technical_radar": {{
-    "self_awareness": 7,
-    "learning_ability": 7,
-    "project_retrospective": 6,
-    "teamwork": 7,
-    "stress_resistance": 6
-  }},
-  "ability_analysis": {{
-    "technical": {{
-      "language_core": "…",
-      "data_structure_algorithm": "…",
-      "system_design": "…",
-      "network_concurrency": "…",
-      "engineering_tools": "…"
-    }},
-    "non_technical": {{
-      "self_awareness": "…",
-      "learning_ability": "…",
-      "project_retrospective": "…",
-      "teamwork": "…",
-      "stress_resistance": "…"
-    }}
-  }},
-  "dimension_commentary": {{
-    "technical_overview": "用两三句话概括技术维度整体表现",
-    "non_technical_overview": "用两三句话概括非技术维度整体表现"
-  }},
-  "final_summary": {{
-    "total_comment": "总体评价，200字左右",
-    "comprehensive_suggestions": "综合建议：面试者后续应如何提升，200字左右"
-  }}
-}}"""
 
     try:
         resp2 = agent.run(report_prompt)
