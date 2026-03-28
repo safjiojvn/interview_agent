@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 
 from app.schemas import (
     CreateSessionRequest,
@@ -33,6 +34,9 @@ from app.services.orchestrator import (
     wait_for_pending_evaluations,
 )
 from app.services.report_service import generate_interview_evaluation
+from app.services.report_html import build_single_file_report_html
+from app.services.report_pdf import render_pdf_from_markdown
+from app.services.report_radar_charts import cleanup_report_assets_for_session, save_radar_images_and_get_links
 from app.services.resume_parser import parse_resume_file
 
 router = APIRouter()
@@ -68,6 +72,7 @@ async def _build_evaluation_raw(session_id: str) -> dict[str, Any]:
             jd=session.jd,
             resume=session.resume,
             resume_url=session.resume_url,
+            pressure_mode=session.pressure_mode,
             qa_items=qa_items,
         )
     except ValueError as e:
@@ -93,11 +98,10 @@ def _to_evaluation_response(data: dict[str, Any]) -> InterviewEvaluationResponse
     replay = [
         InterviewReplayItem(
             question=item.get("question", ""),
-            answer_summary=item.get("answer_summary", ""),
+            answer=item.get("answer", ""),
             score=float(item.get("score", 0)),
-            improvement_suggestion=item.get("improvement_suggestion", ""),
             evaluation=item.get("evaluation", ""),
-            optimization_note=item.get("optimization_note", ""),
+            improvement=item.get("improvement", ""),
         )
         for item in replay_raw
     ]
@@ -233,12 +237,81 @@ async def get_evaluation(session_id: str) -> InterviewEvaluationResponse:
 )
 async def download_report_markdown(session_id: str) -> PlainTextResponse:
     raw = await _build_evaluation_raw(session_id)
+    # 确保 markdown 中引用的雷达图文件存在（可能此前被 PDF 下载后清理）。
+    save_radar_images_and_get_links(
+        session_id=session_id,
+        technical_radar=raw.get("technical_radar") or {},
+        non_technical_radar=raw.get("non_technical_radar") or {},
+        assets_dir=(Path(__file__).resolve().parents[2] / ".cache" / "report_assets"),
+    )
     md = raw.get("report_markdown", "")
     return PlainTextResponse(
         content=md,
         media_type="text/markdown; charset=utf-8",
         headers={
             "Content-Disposition": f'attachment; filename="interview_report_{session_id}.md"',
+        },
+    )
+
+
+@router.get(
+    "/session/{session_id}/report.html",
+    summary="下载单文件 HTML 评估报告（内嵌图片）",
+    response_class=HTMLResponse,
+)
+async def download_report_html(session_id: str) -> HTMLResponse:
+    raw = await _build_evaluation_raw(session_id)
+    # 确保 markdown 中引用的雷达图文件存在（可能此前被 PDF 下载后清理）。
+    save_radar_images_and_get_links(
+        session_id=session_id,
+        technical_radar=raw.get("technical_radar") or {},
+        non_technical_radar=raw.get("non_technical_radar") or {},
+        assets_dir=(Path(__file__).resolve().parents[2] / ".cache" / "report_assets"),
+    )
+    md = raw.get("report_markdown", "")
+    html_doc = build_single_file_report_html(
+        md,
+        base_dir=(Path(__file__).resolve().parents[2] / ".cache"),
+    )
+    return HTMLResponse(
+        content=html_doc,
+        headers={
+            "Content-Disposition": f'attachment; filename="interview_report_{session_id}.html"',
+        },
+    )
+
+
+@router.get(
+    "/session/{session_id}/report.pdf",
+    summary="下载单文件 PDF 评估报告",
+)
+async def download_report_pdf(session_id: str) -> Response:
+    raw = await _build_evaluation_raw(session_id)
+    md = raw.get("report_markdown", "")
+    # 若此前已清理过该会话图片，先按当前评估结果重新落盘，确保本次 PDF 可带图。
+    save_radar_images_and_get_links(
+        session_id=session_id,
+        technical_radar=raw.get("technical_radar") or {},
+        non_technical_radar=raw.get("non_technical_radar") or {},
+        assets_dir=(Path(__file__).resolve().parents[2] / ".cache" / "report_assets"),
+    )
+    try:
+        pdf_bytes = render_pdf_from_markdown(
+            md,
+            base_dir=(Path(__file__).resolve().parents[2] / ".cache"),
+        )
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
+    # 生成成功后，清理该会话临时雷达图，避免服务器长期堆积。
+    cleanup_report_assets_for_session(
+        session_id,
+        assets_dir=(Path(__file__).resolve().parents[2] / ".cache" / "report_assets"),
+    )
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="interview_report_{session_id}.pdf"',
         },
     )
 

@@ -58,20 +58,18 @@ def evaluate_single_answer_sync(
     agent = _get_agent()
     if agent is None:
         a = (answer or "").strip()
-        tail = "..." if len(a) > 300 else ""
+        evidence = (a[:120] + "...") if len(a) > 120 else a
         return {
-            "summary": "",
-            "strengths": "",
-            "gaps": "",
-            "suggestions": "（未配置 LLM，跳过单题评估）",
-            "score_0_100": None,
-            "answer_summary": (a[:300] + tail) if a else "",
-            "improvement_suggestion": "（未配置 LLM）",
-            "eval_merge": "",
+            "score": None,
+            "evaluation": "",
+            "improvement": "（未配置 LLM，无法生成优化建议）",
+            "evidence": evidence,
+            "dimension_scores": {},
             "agent": agent_label,
             "phase": phase,
         }
     resume_text = format_resume_for_prompt(resume)
+    qtype = "technical" if (("technical" in (phase or "")) or ("技术" in (agent_label or ""))) else "behavioral"
     prompt = build_single_answer_eval_prompt(
         agent_label=agent_label,
         phase=phase,
@@ -79,36 +77,39 @@ def evaluate_single_answer_sync(
         resume_text=resume_text,
         question=question,
         answer=answer,
+        question_type=qtype,  # type: ignore[arg-type]
     )
     try:
         r = agent.run(prompt)
         data = _parse_json(r.content or "{}")
-        sug = str(data.get("suggestions", ""))
-        imp = str(data.get("improvement_suggestion", "")) or sug
+        imp = str(data.get("improvement", "")) or str(data.get("improvement_suggestion", "")) or ""
+        score_val = data.get("score")
+        if score_val is None:
+            score_val = data.get("score_0_100")
+        dim_scores = data.get("dimension_scores")
+        dimension_scores = dim_scores if isinstance(dim_scores, dict) else {}
+        evidence = str(data.get("evidence", "")).strip()
+        if not evidence:
+            a = (answer or "").strip()
+            evidence = (a[:120] + "...") if len(a) > 120 else a
         return {
-            "summary": str(data.get("summary", "")),
-            "strengths": str(data.get("strengths", "")),
-            "gaps": str(data.get("gaps", "")),
-            "suggestions": sug,
-            "score_0_100": float(data["score_0_100"]) if data.get("score_0_100") is not None else None,
-            "answer_summary": str(data.get("answer_summary", "")),
-            "improvement_suggestion": imp,
-            "eval_merge": str(data.get("eval_merge", "")),
+            # 逐题复盘字段（新口径）
+            "score": float(score_val) if score_val is not None else None,
+            "evaluation": str(data.get("evaluation", "")),
+            "improvement": imp,
+            "evidence": evidence,
+            # 终局维度参考（非复盘字段）
+            "dimension_scores": dimension_scores,
             "agent": agent_label,
             "phase": phase,
         }
     except Exception as e:
-        a = (answer or "").strip()
-        tail = "..." if len(a) > 300 else ""
         return {
-            "summary": "",
-            "strengths": "",
-            "gaps": "",
-            "suggestions": f"单题评估失败: {e}",
-            "score_0_100": None,
-            "answer_summary": (a[:300] + tail) if a else "",
-            "improvement_suggestion": "",
-            "eval_merge": "",
+            "score": None,
+            "evaluation": "",
+            "improvement": "",
+            "evidence": "",
+            "dimension_scores": {},
             "agent": agent_label,
             "phase": phase,
         }

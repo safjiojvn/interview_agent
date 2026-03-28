@@ -3,6 +3,7 @@ FastAPI 应用入口：双面试官（技术 + 非技术）模拟面试后端。
 """
 
 from contextlib import asynccontextmanager
+import os
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
@@ -11,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api import api_router
 from app.services.behavioral_agent import get_behavioral_agent
 from app.services.persistence import init_persistence
+from app.services.report_radar_charts import cleanup_expired_report_assets
 from app.services.technical_agent import get_technical_agent
 
 load_dotenv()
@@ -19,6 +21,12 @@ load_dotenv()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_persistence()
+    ttl_raw = os.getenv("REPORT_ASSETS_TTL_SECONDS", "86400")
+    try:
+        ttl_seconds = max(int(ttl_raw), 1)
+    except Exception:
+        ttl_seconds = 86400
+    cleanup_expired_report_assets(ttl_seconds=ttl_seconds)
     _ = get_technical_agent()
     _ = get_behavioral_agent()
     yield

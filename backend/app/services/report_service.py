@@ -31,6 +31,7 @@ def generate_interview_evaluation(
     jd: str,
     resume: str | dict[str, Any],
     resume_url: str | None,
+    pressure_mode: str | None,
     qa_items: list[dict[str, Any]],
 ) -> dict[str, Any]:
     fp = _qa_fingerprint(qa_items)
@@ -48,10 +49,17 @@ def generate_interview_evaluation(
         resume_url=resume_url,
         qa_items=qa_items,
     )
-    md = build_interview_report_markdown({**data, "session_id": session_id})
+    md = build_interview_report_markdown(
+        {
+            **data,
+            "session_id": session_id,
+            "pressure_mode": pressure_mode,
+        }
+    )
     result = {
         "session_id": session_id,
         **data,
+        "pressure_mode": pressure_mode,
         "report_markdown": md,
     }
     _evaluation_cache[session_id] = {"_qa_fp": fp, **result}

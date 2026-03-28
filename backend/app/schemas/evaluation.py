@@ -31,11 +31,10 @@ class DimensionCommentary(BaseModel):
 
 class InterviewReplayItem(BaseModel):
     question: str = Field(..., description="题目")
-    answer_summary: str = Field(..., description="回答摘要")
+    answer: str = Field(..., description="候选人回答全文")
     score: float = Field(..., ge=0.0, le=100.0, description="本题得分")
-    improvement_suggestion: str = Field(..., description="优化建议")
-    evaluation: str = Field(default="", description="异步评估要点（若有）")
-    optimization_note: str = Field(default="", description="综合说明")
+    evaluation: str = Field(default="", description="评估要点/简评")
+    improvement: str = Field(default="", description="优化建议")
 
 
 class FinalSummary(BaseModel):

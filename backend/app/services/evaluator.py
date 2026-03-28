@@ -81,24 +81,21 @@ def _build_interview_replay_from_async(answered_items: list[dict[str, Any]]) -> 
         a = item.get("answer") or ""
         raw_ev = item.get("async_evaluation")
         ev = raw_ev if isinstance(raw_ev, dict) else {}
-        score_raw = ev.get("score_0_100")
+        score_raw = ev.get("score")
+        if score_raw is None:
+            score_raw = ev.get("score_0_100")
         try:
             score = _clip_score(float(score_raw)) if score_raw is not None else 0.0
         except (TypeError, ValueError):
             score = 0.0
-        ans_sum = (ev.get("answer_summary") or "").strip()
-        if not ans_sum:
-            ans_sum = (a[:300] + "...") if len(a) > 300 else (a or "")
-        imp = (ev.get("improvement_suggestion") or ev.get("suggestions") or "").strip()
-        opt = (ev.get("eval_merge") or ev.get("summary") or "").strip()
+        imp = (ev.get("improvement") or ev.get("improvement_suggestion") or ev.get("suggestions") or "").strip()
         out.append(
             {
                 "question": q,
-                "answer_summary": ans_sum,
+                "answer": a,
                 "score": score,
-                "improvement_suggestion": imp,
-                "evaluation": str(ev.get("summary", "")),
-                "optimization_note": opt,
+                "improvement": imp,
+                "evaluation": str(ev.get("evaluation") or ev.get("summary") or ""),
             }
         )
     return out
@@ -124,10 +121,22 @@ def generate_interview_evaluation_llm(
 
     interview_replay = _build_interview_replay_from_async(answered_items)
 
-    replay_summary = "\n".join(
-        f"题{i+1} 得分{item['score']} 摘要:{str(item['answer_summary'])[:80]}"
-        for i, item in enumerate(interview_replay)
-    )
+    replay_summary_lines: list[str] = []
+    for i, item in enumerate(answered_items):
+        ev_raw = item.get("async_evaluation")
+        ev = ev_raw if isinstance(ev_raw, dict) else {}
+        question = str(item.get("question") or "")[:120]
+        dim_scores = ev.get("dimension_scores")
+        dim_str = ""
+        if isinstance(dim_scores, dict) and dim_scores:
+            dim_str = f" 维度:{str(dim_scores)[:120]}"
+        score = ev.get("score") if ev.get("score") is not None else item.get("score", "")
+        key_points = str(ev.get("evaluation") or ev.get("summary") or "")[:80]
+        evidence = str(ev.get("evidence") or "")[:120]
+        replay_summary_lines.append(
+            f"题{i+1} 题目:{question} 得分:{score} 要点:{key_points} 依据:{evidence}{dim_str}"
+        )
+    replay_summary = "\n".join(replay_summary_lines)
 
     report_prompt = build_final_report_prompt(
         jd=jd,
