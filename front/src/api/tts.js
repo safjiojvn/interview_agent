@@ -1,10 +1,10 @@
 /**
  * TTS 服务接口：调用后端 /api/tts 代理阿里云语音合成。
  *
- * 三种面试模式对应三种音色风格（面试官为女性，声音自然）：
- *   - voice:      常规面试 → 亲和、鼓励、温暖
- *   - video:      视频面试 → 专业、沉稳、从容
- *   - pressure:   压力面试 → 严厉、冷峻、施压
+ * 三种压力模式对应三种语音风格（差别拉大）：
+ *   - gentle:  温柔鼓励 → 年轻女声，语速极慢，语调偏低
+ *   - normal:  专业正常 → 成熟女声，语速正常，中性语调
+ *   - stress:  施压逼问 → 冷峻女声，语速极快，语调偏高
  *
  * 后端 /api/tts 接口内部调阿里云 REST API，返回 MP3 音频流，
  * 前端拿到后转成 Blob URL 交给 <audio> 标签播放。
@@ -24,15 +24,15 @@ export function cancelSpeechSynthesis() {
 /**
  * 调用后端 TTS 接口（阿里云代理），返回可播放的音频 Blob URL
  * @param {string} text  待合成文本
- * @param {'voice'|'video'|'pressure'} mode  面试模式，对应不同音色
+ * @param {'gentle'|'normal'|'stress'} pressureMode  压力模式，对应三种语音风格
  * @returns {Promise<{ audio_url: string, is_fallback: boolean }>}
  */
-export async function generateTTS(text, mode = 'voice') {
+export async function generateTTS(text, pressureMode = 'normal') {
   if (!text?.trim()) throw new Error('TTS text is empty');
 
   try {
-    console.log(`[TTS] mode=${mode}, 请求后端 TTS...`);
-    const resp = await fetch(`/api/tts?text=${encodeURIComponent(text)}&mode=${mode}`, {
+    console.log(`[TTS] pressure=${pressureMode}, 请求后端 TTS...`);
+    const resp = await fetch(`/api/tts?text=${encodeURIComponent(text)}&mode=${pressureMode}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
     });
@@ -55,19 +55,23 @@ export async function generateTTS(text, mode = 'voice') {
 }
 
 /**
- * 直接用浏览器 speechSynthesis 朗读（由调用方传入回调使用）
+ * 直接用浏览器 speechSynthesis 朗读（降级路径）
+ * pressureMode 影响语速和语调：
+ *   gentle → 语速很慢、语调低；normal → 正常；stress → 语速很快、语调高
  */
-export function speakWithBrowserTTS(text, mode, { onStart, onEnd, onError }) {
+export function speakWithBrowserTTS(text, { onStart, onEnd, onError }, pressureMode = 'normal') {
   cancelSpeechSynthesis();
 
   const utter = new SpeechSynthesisUtterance(text);
-  // 优先选中文语音
   const voices = speechSynthesis.getVoices();
   const zhVoice = voices.find((v) => v.lang.includes('zh'));
   if (zhVoice) utter.voice = zhVoice;
   utter.lang = 'zh-CN';
-  utter.rate = 1.0;
-  utter.pitch = 1.0;
+
+  const rateMap = { gentle: 0.7, normal: 1.0, stress: 1.3 };
+  const pitchMap = { gentle: 0.85, normal: 1.0, stress: 1.15 };
+  utter.rate = rateMap[pressureMode] ?? 1.0;
+  utter.pitch = pitchMap[pressureMode] ?? 1.0;
 
   utter.onstart = onStart;
   utter.onend = onEnd;

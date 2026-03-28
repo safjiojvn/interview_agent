@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { createSession, nextQuestion } from '../api/interview';
 import { generateTTS, speakWithBrowserTTS, cancelSpeechSynthesis } from '../api/tts';
+import { isNativeTtsAvailable, speakWithNativeTts, stopNativeTts } from '../plugins/NativeTts';
 import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/Button';
 import { VirtualInterviewer } from '../components/VirtualInterviewer';
@@ -37,6 +38,7 @@ export function Interview() {
   const navigate = useNavigate();
   const videoRef = useRef(null);
   const audioRef = useRef(null);
+  const playIdRef = useRef(0); // 防止异步回调"抢播"旧音频
   const [step, setStep] = useState('creating');
   const [sessionId, setSessionId] = useState(null);
   const [currentQuestion, setCurrentQuestion] = useState('');
@@ -73,52 +75,88 @@ export function Interview() {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
     }
-    cancelSpeechSynthesis(); // 确保旧 browser TTS 也被停掉
-    setIsSpeaking(false);
+    cancelSpeechSynthesis();
+    stopNativeTts();
   }, []);
 
   const speakQuestion = useCallback(
     async (text) => {
       if (!text) return;
       setTtsError('');
+
+      const playId = ++playIdRef.current;
       stopSpeaking();
-      setIsSpeaking(true);
+
+      const onPlay = () => {
+        if (playId !== playIdRef.current) {
+          cancelSpeechSynthesis();
+          return;
+        }
+        setIsSpeaking(true);
+      };
+      const onEnd = () => {
+        if (playId !== playIdRef.current) return;
+        setIsSpeaking(false);
+      };
+      const onError = (e) => {
+        if (playId !== playIdRef.current) return;
+        setIsSpeaking(false);
+        setTtsError('语音播报失败，请重试');
+      };
 
       try {
-        const { audio_url, is_fallback } = await generateTTS(text, interviewType);
+        const pressureMode = sessionStorage.getItem('pressure_mode') || 'normal';
+
+        // 优先：iOS/Android 使用原生 TTS（无用户手势限制）
+        if (isNativeTtsAvailable()) {
+          console.log('[Interview] 使用原生 TTS (iOS/Android)，无用户手势限制');
+          try {
+            await speakWithNativeTts(text, { onStart, onEnd, onError }, pressureMode);
+            return;
+          } catch (err) {
+            console.warn('[Interview] 原生 TTS 失败，降级到后端 TTS:', err);
+            // 继续降级到后端 TTS
+          }
+        }
+
+        // 后端 TTS：fetch 后端 → MP3 blob → <audio>
+        const { audio_url, is_fallback } = await generateTTS(text, pressureMode);
+        if (playId !== playIdRef.current) return;
 
         if (is_fallback || audio_url === '__BROWSER_TTS__') {
-          // 降级：使用浏览器内置 TTS
-          speakWithBrowserTTS(text, interviewType, {
-            onStart: () => setIsSpeaking(true),
-            onEnd: () => setIsSpeaking(false),
-            onError: (e) => {
-              setIsSpeaking(false);
-              console.error('[Interview] Browser TTS error:', e);
-              setTtsError('语音播报失败，请重试');
+          // 浏览器 TTS：始终执行（静默失败时不会报错）
+          speakWithBrowserTTS(
+            text,
+            {
+              onStart,
+              onEnd,
+              onError,
             },
-          });
-          setIsSpeaking(false); // 浏览器 TTS 立即返回，状态由 onstart/onend 控制
+            pressureMode,
+          );
           return;
         }
 
-        // 正常：播放 Gradio 生成的音频
         const audio = new Audio(audio_url);
         audioRef.current = audio;
-        audio.onended = () => setIsSpeaking(false);
-        audio.onerror = (e) => {
-          setIsSpeaking(false);
-          console.error('[Interview] TTS audio error:', e);
-          setTtsError('语音播报失败，请重试');
-        };
-        await audio.play();
+        audio.onended = onEnd;
+        audio.onerror = onError;
+        // 浏览器自动播放策略：无手势时 play() 会抛 NotAllowedError，静默忽略即可
+        await audio.play().catch((err) => {
+          if (err.name === 'NotAllowedError') {
+            console.warn('[Interview] TTS 自动播放被拦截（需要用户手势）');
+          } else {
+            throw err;
+          }
+        });
       } catch (err) {
+        if (playId !== playIdRef.current) return;
         setIsSpeaking(false);
         console.error('[Interview] TTS error:', err);
         setTtsError('语音播报失败，请重试');
       }
     },
-    [interviewType, stopSpeaking],
+    [stopSpeaking],
   );
 
   // 视频模式：申请摄像头预览（仅视频流，不申请麦克风权限）
@@ -403,37 +441,6 @@ export function Interview() {
             </div>
           </section>
         </div>
-
-        <div className={styles.videoFooter}>
-          <div className={styles.footerRow}>
-            <button
-              type="button"
-              className={styles.linkBtn}
-              onClick={() => speakQuestion(currentQuestion)}
-              disabled={!currentQuestion}
-            >
-              {isSpeaking ? '播报中…' : '重播题目'}
-            </button>
-            <button
-              type="button"
-              className={styles.linkBtn}
-              onClick={() => {
-                if (autoSpeak) {
-                  stopSpeaking();
-                  setAutoSpeak(false);
-                } else {
-                  setAutoSpeak(true);
-                  speakQuestion(currentQuestion);
-                }
-              }}
-            >
-              {autoSpeak ? '关闭自动播报' : '开启自动播报'}
-            </button>
-          </div>
-          {(error || asrError || ttsError) && (
-            <p className={styles.error}>{error || asrError || ttsError}</p>
-          )}
-        </div>
       </div>
     );
   }
@@ -460,31 +467,6 @@ export function Interview() {
       <div className={styles.content}>
         <div className={styles.questionBlock}>
           <p className={styles.questionText}>「{currentQuestion}」</p>
-          <div className={styles.questionActions}>
-            <button
-              type="button"
-              className={styles.smallBtn}
-              onClick={() => speakQuestion(currentQuestion)}
-              disabled={!currentQuestion}
-            >
-              {isSpeaking ? '播报中...' : '重播题目'}
-            </button>
-            <button
-              type="button"
-              className={styles.smallBtn}
-              onClick={() => {
-                if (autoSpeak) {
-                  stopSpeaking();
-                  setAutoSpeak(false);
-                } else {
-                  setAutoSpeak(true);
-                  speakQuestion(currentQuestion);
-                }
-              }}
-            >
-              {autoSpeak ? '关闭自动播报' : '开启自动播报'}
-            </button>
-          </div>
         </div>
 
         {/* 录音大按钮 */}
