@@ -146,6 +146,7 @@ def get_session_evaluation(session_id: str) -> InterviewEvaluationResponse:
             resume=resume_input,
             qa_items=qa_with_meta,
         )
+        result["question_count"] = len(session.qa_history)
         return InterviewEvaluationResponse(**result)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e

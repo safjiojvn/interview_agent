@@ -66,6 +66,7 @@ class InterviewEvaluationResponse(BaseModel):
     """面试评估结果（查看面试结果接口返回）"""
 
     session_id: str = Field(..., description="会话 ID")
+    question_count: int = Field(default=0, description="问题总数")
     overall_score: float = Field(..., ge=0.0, le=100.0, description="综合得分")
     technical_radar: TechnicalRadar = Field(..., description="技术层面雷达图五维度")
     non_technical_radar: NonTechnicalRadar = Field(..., description="非技术层面雷达图五维度")

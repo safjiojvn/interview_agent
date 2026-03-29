@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ROUTES } from '../config';
 import { getEvaluation, downloadReportMarkdown } from '../api/interview';
@@ -38,6 +38,16 @@ const LABEL_NON = {
   stress_resistance: '抗压能力',
 };
 
+/** 后端 InterviewPhase.value → 中文标签 */
+const PHASE_LABEL_MAP = {
+  self_intro:           '自我介绍',
+  technical_rag:        '技术型',
+  technical_project:    '项目型',
+  behavioral_rag:       '非技术型',
+  behavioral_story:     '情景型',
+  completed:             '面试结束',
+};
+
 function num(v) {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
@@ -52,9 +62,9 @@ function avgOf(obj, keys) {
 
 /** 五维雷达 0–100，米色界面风格 */
 function PentagonRadar({ values, labelMap, keys }) {
-  const cx = 130;
-  const cy = 112;
-  const maxR = 72;
+  const cx = 140;
+  const cy = 120;
+  const maxR = 88;
   const n = keys.length;
   const start = -Math.PI / 2;
 
@@ -84,13 +94,13 @@ function PentagonRadar({ values, labelMap, keys }) {
 
   const labelOuter = (i) => {
     const angle = start + (i * 2 * Math.PI) / n;
-    const r = maxR + 26;
+    const r = maxR + 13;
     return { x: cx + r * Math.cos(angle), y: cy + r * Math.sin(angle), angle };
   };
 
   return (
     <div className={styles.radarScoreWrap}>
-      <svg width="100%" height="auto" viewBox="0 0 260 240" className={styles.radarSvgFit}>
+      <svg width="100%" height="auto" viewBox="0 0 290 260" className={styles.radarSvgFit}>
         {gridPolys.map((pts, idx) => (
           <polygon key={idx} points={pts} fill="none" stroke="#e0dcd6" strokeWidth="1" />
         ))}
@@ -130,7 +140,7 @@ function PentagonRadar({ values, labelMap, keys }) {
               x={lp.x}
               y={lp.y}
               textAnchor={anchor}
-              fontSize="9"
+              fontSize="11"
               fill="#999"
               dy={dy}
             >
@@ -140,7 +150,7 @@ function PentagonRadar({ values, labelMap, keys }) {
         })}
         {keys.map((k, i) => {
           const p = point(values[i], i, 1);
-          const sc = (num(values[i]) / 10).toFixed(1);
+          const sc = num(values[i]).toFixed(1);
           return (
             <text
               key={`s-${k}`}
@@ -173,6 +183,21 @@ export function Report() {
   const [techDimOpen, setTechDimOpen] = useState(false);
   const [nonDimOpen, setNonDimOpen] = useState(false);
   const [answerOpen, setAnswerOpen] = useState({});
+  /** 追问展开折叠态：key = `${qIdx}-${sIdx}` */
+  const [segOpen, setSegOpen] = useState({});
+  /** 左右滑动翻页：存最新 slideIndex 避免闭包陷阱 */
+  const swipeRef = useRef(null);
+  const slideIdxRef = useRef(0);
+
+  /** 从面试过程 sessionStorage 读取 phase 标签序列 */
+  const phaseLabels = useMemo(() => {
+    try {
+      const raw = sessionStorage.getItem('interview_phase_labels');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  }, []);
 
   const jobId = sessionStorage.getItem('interview_job_id');
 
@@ -192,15 +217,6 @@ export function Report() {
     }
     return '应聘岗位';
   }, [jobId]);
-
-  const slideTitles = useMemo(() => {
-    if (!data) return ['概览', '综合建议'];
-    const rep = data.interview_replay || [];
-    const t = ['概览'];
-    rep.forEach((_, i) => t.push(`第 ${i + 1} 题`));
-    t.push('综合建议');
-    return t;
-  }, [data]);
 
   const topTags = useMemo(() => {
     if (!data) return [];
@@ -287,7 +303,7 @@ export function Report() {
     setResumeModal({ open: false, url: null, name: '' });
   };
 
-  const isLoading = data === null && progress < 100;
+  const isLoading = data === null;
 
   if (isLoading) {
     return (
@@ -295,7 +311,7 @@ export function Report() {
         <div className={styles.shell}>
           <header className={styles.topbar}>
             <button type="button" className={styles.topbarBack} onClick={() => navigate(-1)}>
-              ‹ 返回
+              ‹
             </button>
             <h1 className={styles.topbarTitle}>面试评估报告</h1>
             <span className={styles.topbarRight} />
@@ -324,14 +340,14 @@ export function Report() {
         <div className={styles.shell}>
           <header className={styles.topbar}>
             <button type="button" className={styles.topbarBack} onClick={() => navigate(ROUTES.MY)}>
-              ‹ 返回
+              ‹
             </button>
             <h1 className={styles.topbarTitle}>面试评估报告</h1>
             <span className={styles.topbarRight} />
           </header>
           <div className={styles.error}>{error || '暂无数据'}</div>
           <button type="button" className={styles.downloadBtn} onClick={() => navigate(ROUTES.HOME)}>
-            返回首页
+            返回
           </button>
         </div>
       </div>
@@ -345,21 +361,24 @@ export function Report() {
   const interviewReplay = data.interview_replay || [];
   const finalSummary = data.final_summary || {};
 
-  const techVals = TECH_KEYS.map((k) => num(technicalRadar[k]));
-  const nonVals = NON_KEYS.map((k) => num(nonTechnicalRadar[k]));
+  const techVals = TECH_KEYS.map((k) => num(technicalRadar[k])*10);
+  const nonVals = NON_KEYS.map((k) => num(nonTechnicalRadar[k])*10);
 
-  const techAvg = (avgOf(technicalRadar, TECH_KEYS) / 10).toFixed(1);
-  const nonAvg = (avgOf(nonTechnicalRadar, NON_KEYS) / 10).toFixed(1);
+  const techAvg = avgOf(technicalRadar, TECH_KEYS).toFixed(1);
+  const nonAvg = avgOf(nonTechnicalRadar, NON_KEYS).toFixed(1);
   const overallScore = num(data.overall_score);
   const overviewText =
     [dimensionCommentary.technical_overview, dimensionCommentary.non_technical_overview]
       .filter(Boolean)
       .join('\n\n') || finalSummary.total_comment || '暂无总体评价。';
 
+  const questionCount = data.question_count || interviewReplay.length;
   const slideCount = 1 + interviewReplay.length + 1;
 
   const goSlide = (n) => {
-    setSlideIndex((i) => Math.max(0, Math.min(slideCount - 1, n)));
+    const next = Math.max(0, Math.min(slideCount - 1, n));
+    slideIdxRef.current = next;
+    setSlideIndex(next);
   };
 
   const toggleAnswer = (idx) => {
@@ -373,14 +392,9 @@ export function Report() {
       <div className={styles.shell}>
         <header className={styles.topbar}>
           <button type="button" className={styles.topbarBack} onClick={() => navigate(-1)}>
-            ‹ 返回
+            ‹
           </button>
           <h1 className={styles.topbarTitle}>面试评估报告</h1>
-          <div className={styles.topbarRight}>
-            <span className={styles.pageIndicator}>
-              {slideIndex + 1} / {slideCount}
-            </span>
-          </div>
         </header>
 
         <div className={styles.dots}>
@@ -395,7 +409,24 @@ export function Report() {
           ))}
         </div>
 
-        <div className={styles.slidesWrap}>
+        <div
+          className={styles.slidesWrap}
+          ref={swipeRef}
+          onTouchStart={(e) => {
+            swipeRef.current._tX = e.touches[0].clientX;
+          }}
+          onTouchMove={(e) => {
+            if (swipeRef.current._tX === undefined) return;
+            swipeRef.current._dx = e.touches[0].clientX - swipeRef.current._tX;
+          }}
+          onTouchEnd={() => {
+            if (swipeRef.current._dx === undefined) return;
+            if (swipeRef.current._dx < -50) goSlide(slideIdxRef.current + 1);
+            else if (swipeRef.current._dx > 50) goSlide(slideIdxRef.current - 1);
+            swipeRef.current._tX = undefined;
+            swipeRef.current._dx = undefined;
+          }}
+        >
           {/* 概览 */}
           <div
             className={`${styles.slide} ${slideIndex === 0 ? styles.slideActive : ''}`}
@@ -414,15 +445,15 @@ export function Report() {
                 <div className={styles.scoreMeta}>
                   <div className={styles.scoreMetaItem}>
                     <div className={styles.scoreMetaLabel}>技术均分</div>
-                    <div className={styles.scoreMetaVal}>{techAvg}</div>
+                    <div className={styles.scoreMetaVal}>{techAvg*10}</div>
                   </div>
                   <div className={styles.scoreMetaItem}>
                     <div className={styles.scoreMetaLabel}>非技术均分</div>
-                    <div className={styles.scoreMetaVal}>{nonAvg}</div>
+                    <div className={styles.scoreMetaVal}>{nonAvg*10}</div>
                   </div>
                   <div className={styles.scoreMetaItem}>
                     <div className={styles.scoreMetaLabel}>题目数量</div>
-                    <div className={styles.scoreMetaVal}>{interviewReplay.length} 题</div>
+                    <div className={styles.scoreMetaVal}>{9} 题</div>
                   </div>
                 </div>
               </div>
@@ -459,7 +490,7 @@ export function Report() {
                           <div className={styles.dimRow}>
                             <span className={styles.dimName}>{LABEL_TECH[k]}</span>
                             <span className={styles.collapseScore}>
-                              {(num(technicalRadar[k]) / 10).toFixed(1)}
+                              {num(technicalRadar[k]).toFixed(1)}
                             </span>
                           </div>
                           <div className={styles.dimText}>{abilityAnalysis.technical?.[k] || '—'}</div>
@@ -491,7 +522,7 @@ export function Report() {
                           <div className={styles.dimRow}>
                             <span className={styles.dimName}>{LABEL_NON[k]}</span>
                             <span className={styles.collapseScore}>
-                              {(num(nonTechnicalRadar[k]) / 10).toFixed(1)}
+                              {num(nonTechnicalRadar[k]).toFixed(1)}
                             </span>
                           </div>
                           <div className={styles.dimText}>{abilityAnalysis.non_technical?.[k] || '—'}</div>
@@ -510,6 +541,9 @@ export function Report() {
             const scoreN = num(item.score);
             const scorePct = Math.max(0, Math.min(100, scoreN));
             const open = !!answerOpen[qIdx];
+            const phaseTag = phaseLabels[qIdx] || '面试环节';
+            const segments = item.segments || [];
+
             return (
               <div
                 key={qIdx}
@@ -517,11 +551,19 @@ export function Report() {
                 aria-hidden={slideIndex !== slideI}
               >
                 <div className={styles.slideScroll}>
-                  <div className={styles.qNumBadge}>第 {qIdx + 1} 题</div>
+                  {/* 题号 + 题型双标签 */}
+                  <div className={styles.qNumBadgeRow}>
+                    <div className={styles.qNumBadge}>第 {qIdx + 1} 题</div>
+                    <div className={styles.phaseTag}>{phaseTag}</div>
+                  </div>
+
+                  {/* 主问题 */}
                   <div className={styles.qBlock}>
                     <div className={styles.qBlockLabel}>题目</div>
                     <div className={styles.qBlockText}>{item.question || '—'}</div>
                   </div>
+
+                  {/* 回答原文 */}
                   <div className={styles.answerCollapse}>
                     <button
                       type="button"
@@ -534,9 +576,11 @@ export function Report() {
                       </span>
                     </button>
                     {open && (
-                      <div className={styles.answerCollapseBody}>{item.answer_summary || '—'}</div>
+                      <div className={styles.answerCollapseBody}>{item.answer || '—'}</div>
                     )}
                   </div>
+
+                  {/* 主问题得分 */}
                   <div className={styles.qScoreBar}>
                     <div className={styles.qScoreBarTop}>
                       <span className={styles.qScoreBarLabel}>本题得分</span>
@@ -546,14 +590,61 @@ export function Report() {
                       <div className={styles.qScoreBarFill} style={{ width: `${scorePct}%` }} />
                     </div>
                   </div>
+
+                  {/* 主问题评估 */}
                   <div className={styles.qBlock}>
                     <div className={styles.qBlockLabel}>评估</div>
                     <div className={styles.qBlockText}>{item.evaluation || '—'}</div>
                   </div>
+
+                  {/* 主问题优化建议 */}
                   <div className={styles.suggestCard}>
                     <div className={styles.suggestLabel}>优化建议</div>
-                    <div className={styles.suggestText}>{item.improvement_suggestion || '—'}</div>
+                    <div className={styles.suggestText}>{item.improvement || '—'}</div>
                   </div>
+
+                  {/* 追问段落（同页展开） */}
+                  {segments.map((seg, sIdx) => {
+                    const segKey = `${qIdx}-${sIdx}`;
+                    const isExpanded = !!segOpen[segKey];
+                    const segScore = num(seg.score);
+                    const segScorePct = Math.max(0, Math.min(100, segScore));
+                    return (
+                      <div key={segKey} className={styles.segmentBlock}>
+                        <button
+                          type="button"
+                          className={styles.segmentToggle}
+                          onClick={() => setSegOpen((prev) => ({ ...prev, [segKey]: !prev[segKey] }))}
+                        >
+                          <span className={styles.segmentTag}>追问</span>
+                          <span className={styles.segmentQText}>{seg.question || '—'}</span>
+                          <span className={`${styles.collapseArrow} ${isExpanded ? styles.collapseArrowOpen : ''}`}>▼</span>
+                        </button>
+                        {isExpanded && (
+                          <div className={styles.segmentBody}>
+                            <div className={styles.answerCollapseBody}>{seg.answer || '—'}</div>
+                            <div className={styles.qScoreBar} style={{ marginTop: 12 }}>
+                              <div className={styles.qScoreBarTop}>
+                                <span className={styles.qScoreBarLabel}>追问得分</span>
+                                <span className={styles.qScoreBarNum}>{segScore.toFixed(1)}</span>
+                              </div>
+                              <div className={styles.qScoreBarTrack}>
+                                <div className={styles.qScoreBarFill} style={{ width: `${segScorePct}%` }} />
+                              </div>
+                            </div>
+                            <div className={styles.qBlock} style={{ marginTop: 12 }}>
+                              <div className={styles.qBlockLabel}>追问评估</div>
+                              <div className={styles.qBlockText}>{seg.evaluation || '—'}</div>
+                            </div>
+                            <div className={styles.suggestCard} style={{ marginTop: 12 }}>
+                              <div className={styles.suggestLabel}>追问优化建议</div>
+                              <div className={styles.suggestText}>{seg.improvement || '—'}</div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             );
@@ -579,7 +670,7 @@ export function Report() {
               <div className={styles.finalSectionTitle}>综合建议</div>
               <div className={styles.finalCard}>
                 <div className={styles.finalCardText}>
-                  {[finalSummary.total_comment, finalSummary.improvement_suggestions].filter(Boolean).join('\n\n') ||
+                  {[finalSummary.total_comment, finalSummary.comprehensive_suggestions].filter(Boolean).join('\n\n') ||
                     '暂无综合建议。'}
                 </div>
               </div>
@@ -599,27 +690,6 @@ export function Report() {
           </div>
         </div>
 
-        <div className={styles.navArrows}>
-          <button
-            type="button"
-            className={styles.arrowBtn}
-            disabled={slideIndex <= 0}
-            onClick={() => goSlide(slideIndex - 1)}
-            aria-label="上一页"
-          >
-            ‹
-          </button>
-          <span className={styles.slideTitle}>{slideTitles[slideIndex]}</span>
-          <button
-            type="button"
-            className={styles.arrowBtn}
-            disabled={slideIndex >= slideCount - 1}
-            onClick={() => goSlide(slideIndex + 1)}
-            aria-label="下一页"
-          >
-            ›
-          </button>
-        </div>
       </div>
 
       {resumeModal.open && (

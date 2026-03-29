@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { createSession, nextQuestion } from '../api/interview';
 import { generateTTS, speakWithBrowserTTS, cancelSpeechSynthesis } from '../api/tts';
 import { isNativeTtsAvailable, speakWithNativeTts, stopNativeTts } from '../plugins/NativeTts';
@@ -47,21 +47,22 @@ const ANALYZING_TIPS = [
   '马上就好，请稍候',
 ];
 
-/** 每道题对应的考察维度（追问单独标为「追问」） */
-function getQuestionTypeLabel(questionIndex, isFollowUp) {
+/**
+ * 题型标签映射（与后端 InterviewPhase.value 对齐）
+ * is_follow_up=true → "追问"，否则按 phase 显示
+ */
+const PHASE_LABELS = {
+  self_intro:          '自我介绍',
+  technical_rag:        '技术型',
+  technical_project:    '项目型',
+  behavioral_rag:       '非技术型',
+  behavioral_story:     '情景型',
+  completed:            '面试结束',
+};
+
+function getQuestionTypeLabel(phase, isFollowUp) {
   if (isFollowUp) return '追问';
-  const labels = {
-    1: '开场破冰',
-    2: '技术能力',
-    3: '技术能力',
-    4: '项目经验',
-    5: '协作沟通',
-    6: '综合素养',
-    7: '情景模拟',
-    8: '职业规划',
-    9: '收尾总结',
-  };
-  return labels[questionIndex] || `第${questionIndex}环节`;
+  return PHASE_LABELS[phase] || phase || '面试环节';
 }
 
 function formatTime(totalSeconds) {
@@ -139,17 +140,27 @@ function MicButton({ state, disabled, onClick }) {
   );
 }
 
-export function Interview() {
+export function Interview({ debugLoading = false }) {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const fromUrl = searchParams.get('debug') === 'loading';
+  const isDebug = debugLoading || fromUrl;
   const videoRef = useRef(null);
   const audioRef = useRef(null);
   const playIdRef = useRef(0);
   const sessionStartedRef = useRef(false);
   const longPressTimerRef = useRef(null);
+  /** 报告生成动画帧 ref */
+  const reportAnimRef = useRef(null);
 
-  const [step, setStep] = useState('creating');
+  // Debug 模式：直接进入报告加载页，无需 sessionId
+  const [step, setStep] = useState(isDebug ? 'ended' : 'creating');
   const [sessionId, setSessionId] = useState(null);
   const [questionIndex, setQuestionIndex] = useState(1);
+  /** 报告生成加载页：进度 0-100（整数），小数漂移值，活跃步骤索引 */
+  const [reportProgress, setReportProgress] = useState(0);
+  const [reportFloat, setReportFloat] = useState(0); // 88%以上小数漂移
+  const [reportStep, setReportStep] = useState(-1); // -1=未开始，0-3=步骤索引
   const [typeHistory, setTypeHistory] = useState([]);
   const [endMessage, setEndMessage] = useState('');
   const [error, setError] = useState('');
@@ -280,6 +291,87 @@ export function Interview() {
     [stopSpeaking],
   );
 
+  /** 启动报告生成进度动画（requestAnimationFrame 驱动，时间基准） */
+  const startReportAnimRef = useRef(null);
+  startReportAnimRef.current = () => {
+    // 用时间驱动，不用累加误差
+    const startTs = performance.now();
+
+    let floatDir = 1;
+    let floatVal = 0;
+
+    const tick = (ts) => {
+      const elapsed = (ts - startTs) / 1000; // 秒
+      let pct = 0;
+      let float = 0;
+
+      if (elapsed <= 3) {
+        // 0→40%，easeOut
+        const t = elapsed / 3;
+        pct = 40 * (1 - (1 - t) ** 3);
+      } else if (elapsed <= 10) {
+        // 40→80%，匀速
+        pct = 40 + (elapsed - 3) * (40 / 7);
+      } else {
+        // 80→88%，easeIn，越来越慢
+        const t = Math.min(1, (elapsed - 10) / 5);
+        pct = 80 + 8 * (t ** 2);
+        // 小数漂移：88.0↔88.9，让进度条看起来活着
+        floatVal += 0.012;
+        if (floatVal >= 0.9) floatDir = -1;
+        if (floatVal <= 0) floatDir = 1;
+        floatVal += floatDir * 0.012;
+        floatVal = Math.max(0, Math.min(0.9, floatVal));
+        float = floatVal;
+      }
+
+      pct = Math.min(pct, 88);
+      const displayPct = Math.round(pct * 10) / 10;
+
+      setReportProgress(displayPct);
+      setReportFloat(float);
+
+      // 触发步骤亮起（由时间触发）
+      const elapsedMs = elapsed * 1000;
+      if (elapsedMs >= 0)    setReportStep(0);
+      if (elapsedMs >= 1500) setReportStep(1);
+      if (elapsedMs >= 4000) setReportStep(2);
+      if (elapsedMs >= 7000) setReportStep(3);
+
+      reportAnimRef.current = requestAnimationFrame(tick);
+    };
+
+    reportAnimRef.current = requestAnimationFrame(tick);
+  };
+
+  /** step === 'ended' 时启动动画，并在完成后跳转 */
+  useEffect(() => {
+    if (step !== 'ended') return;
+    setReportProgress(0);
+    setReportFloat(0);
+    setReportStep(-1);
+    startReportAnimRef.current();
+
+    // 安全超时：30s 后强制跳转（API 实际可能更早返回）
+    const safetyTimer = setTimeout(() => {
+      if (reportAnimRef.current) cancelAnimationFrame(reportAnimRef.current);
+      setReportProgress(100);
+    }, 30000);
+
+    return () => {
+      if (reportAnimRef.current) cancelAnimationFrame(reportAnimRef.current);
+      clearTimeout(safetyTimer);
+    };
+  }, [step]);
+
+  /** 进度到 100 时跳转 */
+  useEffect(() => {
+    if (reportProgress >= 100 && step === 'ended') {
+      if (reportAnimRef.current) cancelAnimationFrame(reportAnimRef.current);
+      navigate(ROUTES.REPORT.replace(':sessionId', sessionId));
+    }
+  }, [reportProgress, step, sessionId, navigate]);
+
   useEffect(() => {
     if (step !== 'creating') return;
     let idx = 0;
@@ -363,7 +455,8 @@ export function Interview() {
       .then((res) => {
         setSessionId(res.session_id);
         const firstQuestion = res.first_question || '没接收到问题';
-        setTypeHistory([{ index: 1, label: getQuestionTypeLabel(1, false) }]);
+        setTypeHistory([{ index: 1, phase: res.phase || 'self_intro', label: getQuestionTypeLabel(res.phase || 'self_intro', false) }]);
+        sessionStorage.setItem('interview_phase_labels', JSON.stringify([getQuestionTypeLabel(res.phase || 'self_intro', false)]));
         speakQuestion(firstQuestion);
         setStep('question');
         setAnswerFlow('idle');
@@ -390,20 +483,23 @@ export function Interview() {
     setError('');
     resetVoice();
 
-    try {
+    try {                                                                                                                                                                       
       const res = await nextQuestion({ session_id: sessionId, user_answer: answerText });
       if (res.interview_ended) {
         setEndMessage(res.end_message || '面试结束');
         setStep('ended');
-        setTimeout(() => {
-          navigate(ROUTES.REPORT.replace(':sessionId', sessionId));
-        }, 1500);
         return;
       }
       const next = res.next_question || res.question || '';
       const nextIdx = questionIndex + 1;
       const follow = !!res.is_follow_up;
-      setTypeHistory((h) => [...h, { index: nextIdx, label: getQuestionTypeLabel(nextIdx, follow) }]);
+      const phase = res.phase || '';
+      const label = getQuestionTypeLabel(phase, follow);
+      setTypeHistory((h) => {
+        const next = [...h, { index: nextIdx, phase, label }];
+        sessionStorage.setItem('interview_phase_labels', JSON.stringify(next.map((t) => t.label)));
+        return next;
+      });
       setQuestionIndex(nextIdx);
       setDisplayedAnswer('');
       // done→idle 交由 useEffect 接管：等 speakQuestion 触发 isSpeaking 后才切回 idle（对勾常驻）
@@ -618,16 +714,73 @@ export function Interview() {
   }
 
   if (step === 'ended') {
+    // 实际进度 = 整数进度 + 小数漂移（88%以上）
+    const displayPct = reportProgress >= 88
+      ? reportProgress + reportFloat
+      : reportProgress;
+    const showSkeleton = reportProgress >= 40;
+    const showScoreOutline = reportProgress >= 80;
+
     return (
       <div className={styles.page}>
-        <div className={styles.creatingWrap}>
-          <div className={styles.loadingDots} style={{ background: 'rgba(16,185,129,0.15)' }}>
-            <span style={{ background: '#10b981' }} />
-            <span style={{ background: '#10b981' }} />
-            <span style={{ background: '#10b981' }} />
+        <div className={styles.reportGenWrap}>
+          {/* 顶部标题 */}
+          <p className={styles.reportGenTitle}>{endMessage || '面试结束'}</p>
+          <p className={styles.reportGenSub}>你已完成全部 {MAX_QUESTIONS} 道题目</p>
+
+          {/* 进度条区块 */}
+          <div className={styles.reportGenProgressBlock}>
+            {/* 进度条轨道 */}
+            <div className={styles.reportGenTrack} role="progressbar"
+              aria-valuenow={Math.round(displayPct)} aria-valuemin={0} aria-valuemax={100}>
+              <div
+                className={styles.reportGenFill}
+                style={{ width: `${Math.min(100, displayPct)}%` }}
+              />
+            </div>
+            {/* 百分比文字 */}
+            <span className={styles.reportGenPct}>{Math.round(displayPct)}%</span>
           </div>
-          <p className={styles.creatingTitle}>{endMessage || '面试结束'}</p>
-          <p className={styles.creatingSub}>正在生成您的专属测评报告…</p>
+
+          {/* 步骤列表 */}
+          <div className={styles.reportGenSteps}>
+            {[
+              '分析你的表达逻辑结构',
+              '评估技术深度与准确性',
+              '生成各维度得分',
+              '撰写改进建议',
+            ].map((text, i) => (
+              <div
+                key={i}
+                className={`${styles.reportGenStep} ${reportStep >= i ? styles.reportGenStepDone : ''}`}
+              >
+                <span className={styles.reportGenStepDot} aria-hidden />
+                <span className={styles.reportGenStepText}>{text}</span>
+              </div>
+            ))}
+          </div>
+
+          {/* 数据预览骨架卡（40% 淡入） */}
+          <div
+            className={`${styles.reportGenCard} ${showSkeleton ? styles.reportGenCardVisible : ''}`}
+            aria-hidden={!showSkeleton}
+          >
+            {showScoreOutline ? (
+              <div className={styles.reportGenScore}>
+                <div className={styles.reportGenScoreNum}>--</div>
+                <div className={styles.reportGenScoreLabel}>综合评分即将揭晓</div>
+              </div>
+            ) : (
+              <div className={styles.reportGenCardPlaceholder}>
+                <div className={styles.reportGenCardLine} style={{ width: '70%' }} />
+                <div className={styles.reportGenCardLine} style={{ width: '90%', marginTop: 10 }} />
+                <div className={styles.reportGenCardLine} style={{ width: '55%', marginTop: 10 }} />
+              </div>
+            )}
+          </div>
+
+          {/* 底部焦虑缓解文案 */}
+          <p className={styles.reportGenFooter}>评估通常需要 15–30 秒，请稍候</p>
         </div>
       </div>
     );

@@ -13,11 +13,19 @@ import { MyCollections } from './pages/MyCollections';
 import { Report } from './pages/Report';
 import { Interview } from './pages/Interview';
 
+/** 报告加载动画独立调试页（无需登录/岗位） */
+function ReportLoadingDebug() {
+  return <Interview debugLoading />;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
         <Routes>
+          {/* 调试路由在 AuthProvider 内、Layout 外，避免鉴权/岗位校验拦截 */}
+          <Route path="/debug-report-loading" element={<ReportLoadingDebug />} />
+
           <Route path={ROUTES.HOME} element={<Layout />}>
             <Route index element={<Home />} />
             <Route path={ROUTES.LEARN.slice(1)} element={<Learn />} />
@@ -29,6 +37,7 @@ export default function App() {
             <Route path={ROUTES.INTERVIEW_RECORDS.slice(1)} element={<InterviewRecords />} />
             <Route path={ROUTES.MY_COLLECTIONS.slice(1)} element={<MyCollections />} />
             <Route path={ROUTES.REPORT.slice(1)} element={<Report />} />
+            <Route path={ROUTES.INTERVIEW_SESSION.slice(1)} element={<Interview />} />
             <Route path={ROUTES.INTERVIEW.slice(1)} element={<Interview />} />
           </Route>
 

@@ -1464,3 +1464,208 @@
   color: var(--text-h);
   text-align: center;
 }
+
+/* ═══════════════════════════════════════════════════════
+   报告生成加载页
+   ═══════════════════════════════════════════════════════ */
+
+.reportGenWrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 48px 24px 32px;
+  min-height: 80vh;
+  gap: 0;
+}
+
+/* 标题 */
+.reportGenTitle {
+  margin: 0 0 6px;
+  font-size: 24px;
+  font-weight: 600;
+  color: #1a1a1a;
+  text-align: center;
+  letter-spacing: 0.01em;
+}
+
+.reportGenSub {
+  margin: 0 0 32px;
+  font-size: 15px;
+  font-weight: 400;
+  color: #7a756d;
+  text-align: center;
+  letter-spacing: 0.01em;
+}
+
+/* 进度条区域 */
+.reportGenProgressBlock {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 28px;
+}
+
+.reportGenTrack {
+  flex: 1;
+  height: 8px;
+  border-radius: 999px;
+  background: #e4e1dc;
+  overflow: hidden;
+}
+
+.reportGenFill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #10b981 0%, #059669 100%);
+  transition: width 0.3s ease;
+  position: relative;
+}
+
+/* 进度到尾部时让进度条头部有个亮边，增加"活着"感 */
+.reportGenFill::after {
+  content: '';
+  position: absolute;
+  right: -1px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 6px #34d399;
+}
+
+.reportGenPct {
+  flex-shrink: 0;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #059669;
+  min-width: 36px;
+  text-align: right;
+}
+
+/* 步骤列表 */
+.reportGenSteps {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 28px;
+}
+
+.reportGenStep {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #f5f2ee;
+  transition: background 0.35s ease, transform 0.25s ease;
+  opacity: 0.5;
+}
+
+.reportGenStepDone {
+  opacity: 1;
+  background: #ecfdf5;
+  transform: translateX(4px);
+}
+
+.reportGenStepDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 2px solid #d1d5db;
+  background: transparent;
+  flex-shrink: 0;
+  transition: background 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+.reportGenStepDone .reportGenStepDot {
+  background: #10b981;
+  border-color: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
+}
+
+.reportGenStepText {
+  font-size: 14px;
+  font-weight: 500;
+  color: #5c574f;
+  transition: color 0.3s ease;
+}
+
+.reportGenStepDone .reportGenStepText {
+  color: #065f46;
+}
+
+/* 骨架卡 */
+.reportGenCard {
+  width: 100%;
+  border-radius: 16px;
+  padding: 24px;
+  background: #f5f2ee;
+  border: 1.5px dashed #e4e1dc;
+  min-height: 100px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 0.6s ease, transform 0.6s ease;
+  margin-bottom: 28px;
+}
+
+.reportGenCardVisible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.reportGenCardPlaceholder {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.reportGenCardLine {
+  height: 14px;
+  border-radius: 7px;
+  background: #e4e1dc;
+  animation: skeletonPulse 1.5s ease-in-out infinite;
+}
+
+@keyframes skeletonPulse {
+  0%, 100% { opacity: 0.6; }
+  50%       { opacity: 1; }
+}
+
+/* 分数预览 */
+.reportGenScore {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.reportGenScoreNum {
+  font-size: 52px;
+  font-weight: 700;
+  color: #d1d5db;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.reportGenScoreLabel {
+  font-size: 14px;
+  color: #9ca3af;
+  font-weight: 500;
+}
+
+/* 底部文案 */
+.reportGenFooter {
+  margin: auto 0 0;
+  font-size: 13px;
+  color: #9ca3af;
+  text-align: center;
+}
