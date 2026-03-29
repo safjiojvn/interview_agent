@@ -5,6 +5,807 @@
   margin: 0 auto;
 }
 
+/* ── 新面试主壳（参考稿：米白底 + 进度 + 面试官卡片 + 底部作答区） ── */
+.shell,
+.shellVideo {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: #faf9f5;
+  max-width: 480px;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+
+.shellVideo {
+  max-width: 100%;
+}
+
+.shellBody,
+.shellVideoBody {
+  flex: 1;
+  min-height: 0;
+  padding: 12px 16px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+}
+
+.shellVideoBody {
+  padding-bottom: 8px;
+}
+
+.headerTitleCluster {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  line-height: 1.2;
+}
+
+.headerTypeName {
+  font-size: 18px;
+  font-weight: 550;
+  letter-spacing: 0.01em;
+  color: #1a1a1a;
+}
+
+.headerPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #1f1f1f;
+  background: #f0ebe4;
+  border: 1px solid #e0d9cf;
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+/* 细进度条 + 当前题型标签（沿进度相对位置） */
+.progressModern {
+  width: calc(100% + 32px);
+  margin-left: -16px;
+  margin-right: -16px;
+  margin-top: -12px;
+  padding: 10px 16px 12px;
+  box-sizing: border-box;
+}
+
+.progressHudRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+  min-height: 32px;
+}
+
+.progressPillTrack {
+  position: relative;
+  flex: 1;
+  min-height: 32px;
+  min-width: 0;
+}
+
+.progressTypePill {
+  position: absolute;
+  top: 0;
+  z-index: 1;
+  max-width: calc(100% - 8px);
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #3d3a36;
+  background: #eceae6;
+  border-radius: 999px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.06);
+}
+
+.progressDoneLabel {
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: #5c574f;
+  font-variant-numeric: tabular-nums;
+  padding-top: 4px;
+}
+
+.progressLineTrack {
+  height: 3px;
+  border-radius: 2px;
+  background: #e4e1dc;
+  overflow: hidden;
+}
+
+.progressLineFill {
+  height: 100%;
+  border-radius: inherit;
+  background: #1a1a1a;
+  transition: width 0.45s ease;
+}
+
+.interviewerCard {
+  background: #fff;
+  border-radius: 16px;
+  padding: 16px 16px 14px;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.04);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 1;
+}
+
+.interviewerCardSpeaking {
+  position: relative;
+}
+
+.interviewerImgOuter {
+  position: relative;
+  width: 100%;
+  isolation: isolate;
+}
+
+.interviewerImgWrap {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #f5f2ee;
+  aspect-ratio: 1 / 1;
+  max-height: 50vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.speakRipple {
+  position: absolute;
+  z-index: 0;
+  inset: -6px;
+  border-radius: 18px;
+  border: 1.5px solid #22c55e;
+  pointer-events: none;
+  animation: speakRippleOut 2.4s ease-out infinite;
+}
+
+.speakRipple:nth-child(2) {
+  animation-delay: 0.8s;
+}
+
+.speakRipple:nth-child(3) {
+  animation-delay: 1.6s;
+}
+
+@keyframes speakRippleOut {
+  0% {
+    transform: scale(0.96);
+    opacity: 0.55;
+  }
+  70% {
+    opacity: 0.12;
+  }
+  100% {
+    transform: scale(1.12);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .speakRipple {
+    animation: none;
+    opacity: 0.2;
+  }
+}
+
+.interviewerImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+}
+
+.interviewerCardTitle {
+  margin: 12px 0 4px;
+  font-size: 17px;
+  font-weight: 600;
+  color: #1a1a1a;
+}
+
+.interviewerCardSub {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: #7a756d;
+}
+
+.interviewerStatus {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #5c574f;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #f7f6f3;
+}
+
+.interviewerStatusDot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #22c55e;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.25);
+  animation: statusDotPulse 2s ease-in-out infinite;
+}
+
+@keyframes statusDotPulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.65;
+  }
+}
+
+/* 红点 + 计时器同行容器 */
+.answerDockTimerRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  position: absolute;
+  top: 12px;
+  left: 16px;
+}
+
+/* 录音计时器左侧的红色闪烁点 */
+.answerDockRecDot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ef4444;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.25);
+  animation: recDotBlink 0.9s ease-in-out infinite;
+}
+
+.answerDockRecDotHidden {
+  display: none;
+}
+
+@keyframes recDotBlink {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0; }
+}
+
+.cameraSlot {
+  position: relative;
+  flex: 1;
+  min-height: 180px;
+  max-height: 38vh;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #1a1a1a;
+}
+
+.cameraVideoSlot {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  display: block;
+}
+
+.cameraSlotFallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  text-align: center;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.answerDock {
+  position: relative;
+  flex-shrink: 0;
+  padding: 12px 16px calc(16px + env(safe-area-inset-bottom, 0));
+  background: #faf9f5;
+  border-top: 1px solid #e8e4de;
+}
+
+.answerDockTimer {
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #1a1a1a;
+  letter-spacing: 0.02em;
+  z-index: 1;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+
+.answerDockTimerVisible {
+  opacity: 1;
+}
+
+.answerDockBody {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 185px;
+  padding: 0;
+}
+
+/* hint + button 一起居中，hint 在 button 正上方 */
+.micDockCenter {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.micBtnWrapper {
+  position: static;
+  z-index: 1;
+}
+
+/* ── 四态麦克风按钮 ── */
+.micBtn {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  border: 2px solid #cfc8bf;
+  background: #fff;
+  color: #1f1f1f;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  transition:
+    border-color 0.2s,
+    background 0.2s,
+    transform 0.08s;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 弹簧回弹（点击瞬间） */
+.micBtn:active:not(:disabled) {
+  transform: scale(0.93);
+  transition: transform 0.08s linear;
+}
+
+.micBtn:hover:not(:disabled) {
+  border-color: #1f1f1f;
+  background: #fafaf8;
+}
+
+.micBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 录音中状态 */
+.micBtnRecording {
+  border-color: #22c55e;
+  background: #f0fdf4;
+  color: #15803d;
+}
+
+/* 提交完成状态 */
+.micBtnDone {
+  border-color: #22c55e;
+  background: #f0fdf4;
+  color: #15803d;
+  cursor: default;
+}
+
+/* ── 脉冲扩散环（点击瞬间一次性，更大扩散） ── */
+.micPulseRing {
+  position: absolute;
+  inset: -18px;
+  border-radius: 50%;
+  border: 2px solid rgba(34, 197, 94, 0.55);
+  pointer-events: none;
+  transform: scale(1);
+  opacity: 0;
+}
+
+.micPulseRingActive {
+  animation: pulseExpand 0.65s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+}
+
+@keyframes pulseExpand {
+  0%   { transform: scale(1);    opacity: 0.7; }
+  100% { transform: scale(2.5);  opacity: 0; }
+}
+
+/* ── 呼吸环（录音中持续） ── */
+.micBreathRing {
+  position: absolute;
+  inset: -13px;
+  border-radius: 60%;
+  border: 1.5px solid rgba(34, 197, 94, 0.752);
+  pointer-events: none;
+  opacity: 0;
+}
+
+.micBreathRingActive {
+  opacity: 1;
+  animation: breathRing 2s ease-in-out infinite;
+}
+
+@keyframes breathRing {
+  0%, 100% { transform: scale(1);    opacity: 0.25; }
+  50%       { transform: scale(1.08); opacity: 0.55; }
+}
+
+/* ── 主图标容器（容纳麦克风 / 声波 / 对勾） ── */
+.micIconWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+}
+
+@keyframes iconFadeOut {
+  to { opacity: 0; transform: scale(0.82); }
+}
+
+/* ── 麦克风 SVG ── */
+.micSvgIcon {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.micSvgIconOut {
+  animation: iconFadeOut 0.22s ease-in forwards;
+}
+
+.micSvgIconHidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ── 声波柱 ── */
+.micWaveBars {
+  position: absolute;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+  height: 28px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.micWaveBarsActive {
+  opacity: 1;
+}
+
+.micWaveBar {
+  display: block;
+  width: 3px;
+  border-radius: 2px;
+  background: currentColor;
+  transform-origin: center bottom;
+  animation: waveBar 0.9s ease-in-out infinite;
+}
+
+@keyframes waveBar {
+  0%, 100% { height: 6px; }
+  50%       { height: 22px; }
+}
+
+/* ── 对勾 SVG ── */
+.micCheckSvg {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* submitting 态：draw-on 动画 */
+.micCheckSvgAnim {
+  opacity: 1;
+  pointer-events: none;
+  animation: checkSvgIn 0.22s ease-out forwards;
+}
+
+/* done 态：对勾常驻（opacity 由 @keyframes 保证） */
+.micCheckSvgDone {
+  opacity: 1 !important;
+  pointer-events: none;
+  animation: none;
+}
+
+.micCheckPath {
+  animation: drawCheck 0.38s cubic-bezier(0.25, 0.46, 0.45, 0.94) 0.05s forwards;
+}
+
+/* done 态：draw-on 后保持在终点 */
+.micCheckSvgDone .micCheckPath {
+  stroke-dashoffset: 0;
+  animation: none;
+}
+
+@keyframes checkSvgIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@keyframes drawCheck {
+  from { stroke-dashoffset: 42; }
+  to   { stroke-dashoffset: 0; }
+}
+
+/* ── 底部提示文字 ── */
+.micHintSlot {
+  min-height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 6px;
+  pointer-events: none;
+}
+
+.micHintText {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  color: #5c574f;
+}
+
+.micSubmittingLabel {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  color: #5c574f;
+  min-height: 24px;
+  text-align: center;
+}
+
+.micAnalyzingTip {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  color: #5c574f;
+  text-align: center;
+  animation: tipFadeIn 0.4s ease-out;
+}
+
+@keyframes tipFadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ── 旧样式（保留兼容性，防止 tree-shake 误删引用） ── */
+.holdMicBtn {
+  width: 100%;
+  min-height: 112px;
+  border-radius: 16px;
+  border: 1px dashed #cfc8bf;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  color: #1f1f1f;
+  touch-action: none;
+  user-select: none;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.holdMicBtn:hover:not(:disabled) {
+  border-color: #1f1f1f;
+  background: #fafaf8;
+}
+
+.holdMicBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.recordingBtn {
+  width: 100%;
+  min-height: 112px;
+  border-radius: 16px;
+  border: 2px solid #22c55e;
+  background: #f0fdf4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  color: #16a34a;
+  touch-action: none;
+  user-select: none;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.recordingIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.holdMicIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.holdMicLabel {
+  font-size: 14px;
+  font-weight: 600;
+  color: #1a1a1a;
+}
+
+.recordingDock {
+  min-height: 112px;
+  border-radius: 16px;
+  background: #fff;
+  border: 1px solid #e8e4de;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px;
+}
+
+.recordingBarsDock {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 5px;
+  height: 40px;
+}
+
+.recordingBarsDock span {
+  width: 6px;
+  height: 22px;
+  border-radius: 3px;
+  background: #1f1f1f;
+  transform-origin: center bottom;
+  animation: dockBar 0.7s ease-in-out infinite;
+}
+
+.recordingBarsDock span:nth-child(1) {
+  animation-delay: 0s;
+}
+.recordingBarsDock span:nth-child(2) {
+  animation-delay: 0.1s;
+}
+.recordingBarsDock span:nth-child(3) {
+  animation-delay: 0.2s;
+}
+.recordingBarsDock span:nth-child(4) {
+  animation-delay: 0.15s;
+}
+.recordingBarsDock span:nth-child(5) {
+  animation-delay: 0.05s;
+}
+
+@keyframes dockBar {
+  0%,
+  100% {
+    transform: scaleY(0.45);
+    opacity: 0.65;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.recordingDockHint {
+  margin: 0;
+  font-size: 13px;
+  color: #7a756d;
+}
+
+.analyzeDock {
+  min-height: 112px;
+  border-radius: 16px;
+  background: #fff;
+  border: 1px solid #e8e4de;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px;
+}
+
+.analyzeSpinner {
+  width: 28px;
+  height: 28px;
+  border: 3px solid #ebe6df;
+  border-top-color: #1f1f1f;
+  border-radius: 50%;
+  animation: spin 0.75s linear infinite;
+}
+
+.analyzeDockText {
+  margin: 0;
+  font-size: 14px;
+  color: #5c574f;
+}
+
+.transcriptDock {
+  border-radius: 16px;
+  background: #fff;
+  border: 1px solid #e8e4de;
+  padding: 12px 0 12px 12px;
+  min-height: 112px;
+  max-height: 160px;
+  box-sizing: border-box;
+}
+
+.transcriptDockInner {
+  max-height: 136px;
+  overflow-y: auto;
+  padding-right: 10px;
+  border-left: 3px solid #1f1f1f;
+  padding-left: 12px;
+}
+
+.transcriptDockText {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #1a1a1a;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.shellError {
+  padding: 0 16px 12px;
+  margin: 0;
+  font-size: 13px;
+  color: #b91c1c;
+}
+
+/* 与 PageHeader 组合：米白顶栏 */
+.creamHeader {
+  background: #faf9f5 !important;
+  border-bottom-color: #e8e4de !important;
+}
+
 /* —— AI 视频面试：上下分屏 —— */
 .pageVideo {
   min-height: 100vh;
@@ -531,8 +1332,19 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding-top: 80px;
-  gap: 12px;
+  justify-content: center;
+  min-height: 70vh;
+  gap: 14px;
+}
+
+.creatingIcon {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: #f5f2ee;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 /* 加载动画三个点 */
@@ -541,13 +1353,14 @@
   gap: 6px;
   padding: 16px 20px;
   border-radius: 50px;
+  background: #f5f2ee;
 }
 
 .loadingDots span {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--accent);
+  background: #1f1f1f;
   animation: dotBounce 1.2s ease-in-out infinite;
 }
 
@@ -560,14 +1373,14 @@
 }
 
 .creatingTitle {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--text-h);
+  font-size: 22px;
+  font-weight: 550;
+  color: #1a1a1a;
 }
 
 .creatingSub {
-  font-size: 13px;
-  color: var(--text);
+  font-size: 16px;
+  color: #7a756d;
   text-align: center;
   max-width: 280px;
 }

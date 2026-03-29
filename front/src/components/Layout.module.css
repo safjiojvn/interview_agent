@@ -3,15 +3,15 @@
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  background: var(--bg);
+  background: #faf9f5;
 }
 
 .main {
   flex: 1;
-  padding-bottom: 60px;
+  padding-bottom: 76px;
 }
 
 .spacer {
-  height: 60px;
+  height: 76px;
   flex-shrink: 0;
 }
