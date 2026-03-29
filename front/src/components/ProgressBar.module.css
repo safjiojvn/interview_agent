@@ -1,10 +1,8 @@
 .wrap {
   width: 100%;
-  padding: 20px 20px 16px;
-  background: var(--bg);
-  border-radius: 16px;
-  box-shadow: var(--shadow);
-  border: 1px solid var(--border);
+  padding: 16px 16px 14px;
+  background: #f5f2ee;
+  border-radius: 14px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -19,14 +17,14 @@
 }
 
 .stepLabel {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--text-h);
+  color: #1a1a1a;
 }
 
 .percent {
   font-size: 12px;
-  color: var(--accent);
+  color: #1f1f1f;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
@@ -34,21 +32,21 @@
 /* ── 轨道 + 填充 ── */
 .track {
   width: 100%;
-  height: 5px;
+  height: 4px;
   border-radius: 999px;
-  background: var(--border);
+  background: #e8e4de;
   overflow: hidden;
 }
 
 .fill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--accent), #6366f1);
+  background: #1f1f1f;
   transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .fillDone {
-  background: linear-gradient(90deg, #10b981, #059669);
+  background: #10b981;
 }
 
 /* ── 步骤圆点行 ── */
@@ -67,48 +65,48 @@
 }
 
 .dot {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
-  border: 2px solid var(--border);
-  background: var(--bg);
+  border: 2px solid #d4cfc8;
+  background: #fff;
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 10px;
   font-weight: 700;
-  color: var(--text);
+  color: #7a756d;
   transition: all 0.3s;
   flex-shrink: 0;
 }
 
 .dotPast {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: #1f1f1f;
+  border-color: #1f1f1f;
   color: #fff;
 }
 
 .dotCurrent {
-  border-color: var(--accent);
-  color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-bg);
+  border-color: #1f1f1f;
+  color: #1f1f1f;
+  box-shadow: 0 0 0 3px rgba(31, 31, 31, 0.1);
 }
 
 .stepTitle {
   font-size: 11px;
-  color: var(--text);
+  color: #7a756d;
   text-align: center;
   white-space: nowrap;
 }
 
 .stepTitleCurrent {
-  color: var(--accent);
+  color: #1f1f1f;
   font-weight: 600;
 }
 
 .stepSub {
   font-size: 10px;
-  color: var(--text);
+  color: #7a756d;
   opacity: 0.7;
   text-align: center;
   white-space: nowrap;

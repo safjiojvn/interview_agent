@@ -1,9 +1,11 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ROUTES } from '../config';
-import { Button } from '../components/Button';
 import { ProgressBar } from '../components/ProgressBar';
 import { Input, TextArea } from '../components/Input';
+import imgGentle from '../assets/gentle.png';
+import imgNormal from '../assets/normal.png';
+import imgStress from '../assets/stress.png';
 import {
   getAllJobs,
   addCustomJob,
@@ -18,19 +20,19 @@ import { parsePDFLocal, parseDOCX } from '../utils/resumeParserSimple';
 import styles from './Home.module.css';
 
 const MODES = [
-  { id: 'full', title: '全真模式', sub: '还原真实面试流程' },
-  { id: 'practice', title: '练习模式', sub: '结合往期练习优化' },
+  { id: 'full', title: '全真模式'},
+  { id: 'practice', title: '练习模式'},
 ];
 
 const INTERVIEW_TYPE = [
-  { id: 'voice', title: 'AI 语音问答', sub: '语音情感分析' },
-  { id: 'video', title: 'AI 视频面试', sub: '微表情分析' },
+  { id: 'voice', title: '语音面试' },
+  { id: 'video', title: '视频面试' },
 ];
 
-const PRESSURE_OPTIONS = [
-  { id: 'normal', label: '正常' },
-  { id: 'stress', label: '压力' },
-  { id: 'gentle', label: '温柔' },
+const PRESSURE_ORDER = [
+  { id: 'gentle', label: '轻松', sub: '温柔鼓励', img: imgGentle },
+  { id: 'normal', label: '正常', sub: '专业中性', img: imgNormal },
+  { id: 'stress', label: '压力', sub: '高压追问', img: imgStress },
 ];
 
 const LANGUAGE_OPTIONS = [
@@ -59,9 +61,7 @@ export function Home() {
   const [mode, setMode] = useState('full');
   const [interviewType, setInterviewType] = useState('voice');
   const [pressure, setPressure] = useState('normal');
-  const [pressureOpen, setPressureOpen] = useState(false);
   const [language, setLanguage] = useState('chinese');
-  const [languageOpen, setLanguageOpen] = useState(false);
 
   const [jobs, setJobs] = useState([]);
   const [selectedJob, setSelectedJob] = useState(null);
@@ -164,31 +164,8 @@ export function Home() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [jobDropdownOpen]);
 
-  // 点击外部关闭压力下拉
-  useEffect(() => {
-    function handleClickOutside(event) {
-      if (!event.target.closest(`.${styles.pressureWrap}`)) {
-        setPressureOpen(false);
-      }
-    }
-    if (pressureOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [pressureOpen]);
-
-  // 点击外部关闭语言下拉
-  useEffect(() => {
-    function handleClickOutside(event) {
-      if (!event.target.closest(`.${styles.pressureWrap}`)) {
-        setLanguageOpen(false);
-      }
-    }
-    if (languageOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [languageOpen]);
+  const pressureIndexRaw = PRESSURE_ORDER.findIndex((p) => p.id === pressure);
+  const pressureIndex = pressureIndexRaw >= 0 ? pressureIndexRaw : 1;
 
   // 选择岗位
   const handleSelectJob = (job) => {
@@ -439,6 +416,8 @@ export function Home() {
     return job.isCustom || job.id.startsWith('custom_') || job.id.startsWith('preset_');
   };
 
+  const pressureFillPct = (pressureIndex / 2) * 100;
+
   return (
     <div className={styles.page}>
       {/* 简历上传遮罩进度条 */}
@@ -447,8 +426,8 @@ export function Home() {
           <div className={styles.uploadModal}>
             <div className={styles.uploadIcon}>
               <svg width="36" height="36" viewBox="0 0 36 36" fill="none">
-                <path d="M18 24V12M18 12L13 17M18 12L23 17" stroke="#8b5cf6" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                <path d="M7 28V30C7 30.5523 7.44772 31 8 31H28C28.5523 31 29 30.5523 29 30V28" stroke="#8b5cf6" strokeWidth="2" strokeLinecap="round" />
+                <path d="M18 24V12M18 12L13 17M18 12L23 17" stroke="#1f1f1f" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M7 28V30C7 30.5523 7.44772 31 8 31H28C28.5523 31 29 30.5523 29 30V28" stroke="#1f1f1f" strokeWidth="2" strokeLinecap="round" />
               </svg>
             </div>
             <p className={styles.uploadTitle}>正在处理简历</p>
@@ -462,6 +441,11 @@ export function Home() {
         </div>
       )}
 
+      <header className={styles.hero}>
+        <h1 className={styles.heroTitle}>AI 面试官</h1>
+        <p className={styles.heroSub}>选择您的面试偏好，准备开始</p>
+      </header>
+
       {/* 全真/练习模式 */}
       <section className={styles.section}>
         <div className={styles.modeRow}>
@@ -472,8 +456,28 @@ export function Home() {
               className={mode === m.id ? styles.modeActive : styles.modeCard}
               onClick={() => setMode(m.id)}
             >
+              <span className={styles.modeIcon} aria-hidden>
+                {m.id === 'full' ? (
+                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
+                    <rect x="3" y="4" width="18" height="13" rx="2" stroke="currentColor" strokeWidth="1.6" />
+                    <rect x="7" y="8" width="6" height="5" rx="0.5" stroke="currentColor" strokeWidth="1.2" />
+                    <path d="M9 20h6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                    <path d="M12 17v3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                  </svg>
+                ) : (
+                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
+                    <circle cx="12" cy="12" r="2.2" stroke="currentColor" strokeWidth="1.4" />
+                    <path
+                      d="M12 2v2.2M12 19.8V22M4.2 4.2l1.55 1.55M18.25 18.25l1.55 1.55M2 12h2.2M19.8 12H22M4.2 19.8l1.55-1.55M18.25 5.75l1.55-1.55"
+                      stroke="currentColor"
+                      strokeWidth="1.35"
+                      strokeLinecap="round"
+                    />
+                    <circle cx="12" cy="12" r="8.2" stroke="currentColor" strokeWidth="1.35" />
+                  </svg>
+                )}
+              </span>
               <span className={styles.modeTitle}>{m.title}</span>
-              <span className={styles.modeSub}>{m.sub}</span>
             </button>
           ))}
         </div>
@@ -481,18 +485,25 @@ export function Home() {
 
       {/* 面试岗位 */}
       <section className={styles.section}>
-        <h3 className={styles.sectionTitle}>面试岗位</h3>
         <div className={styles.jobDropdown} ref={dropdownRef}>
           <div
             className={styles.jobSelector}
             onClick={() => setJobDropdownOpen(!jobDropdownOpen)}
             role="button"
             tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setJobDropdownOpen((o) => !o);
+              }
+            }}
           >
             <span className={styles.jobName}>
               {selectedJob ? selectedJob.name : '请选择面试岗位'}
             </span>
-            <span className={styles.arrow}>{jobDropdownOpen ? '▲' : '▼'}</span>
+            <span className={styles.jobChevron} aria-hidden>
+            ∨
+            </span>
           </div>
 
           {jobDropdownOpen && (
@@ -565,102 +576,75 @@ export function Home() {
                 className={styles.addJobBtn}
                 onClick={() => handleOpenSheet({ name: '', description: '' }, true)}
               >
-                + 添加自定义岗位
+                添加自定义岗位 +
               </button>
             </div>
           )}
         </div>
       </section>
 
-      {/* 面试环节 */}
+      {/* 面试模式：语音 / 视频 */}
       <section className={styles.section}>
-        <h3 className={styles.sectionTitle}>面试环节</h3>
-        <div className={styles.typeRow}>
+        <div className={styles.segmentTrack} role="group" aria-label="面试模式">
           {INTERVIEW_TYPE.map((t) => (
             <button
               key={t.id}
               type="button"
-              className={interviewType === t.id ? styles.typeActive : styles.typeCard}
+              className={interviewType === t.id ? styles.segmentBtnActive : styles.segmentBtn}
               onClick={() => setInterviewType(t.id)}
             >
-              <span className={styles.rowTitle}>{t.title}</span>
-              <span className={styles.rowSub}>{t.sub}</span>
+              <span>{t.title}</span>
             </button>
           ))}
         </div>
       </section>
 
-      {/* 压力模式 */}
+      {/* 面试官形象 + 压力 */}
       <section className={styles.section}>
-        <h3 className={styles.sectionTitle}>压力模式</h3>
-        <div className={styles.pressureWrap}>
-          <div
-            className={styles.select}
-            onClick={() => setPressureOpen(!pressureOpen)}
-            role="button"
-            tabIndex={0}
-          >
-            <span>{PRESSURE_OPTIONS.find((p) => p.id === pressure)?.label}</span>
-            <span className={styles.arrow}>{pressureOpen ? '▲' : '▼'}</span>
+        <div className={styles.pressurePanel}>
+          <div className={styles.avatarRow}>
+            {PRESSURE_ORDER.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={pressure === p.id ? styles.avatarCardActive : styles.avatarCard}
+                onClick={() => setPressure(p.id)}
+              >
+                <span className={styles.avatarImgWrap}>
+                  <img src={p.img} alt="" className={styles.avatarImg} />
+                </span>
+                <span className={styles.avatarSub}>
+                  {p.sub}
+                </span>
+              </button>
+            ))}
           </div>
-          {pressureOpen && (
-            <div className={styles.overlayDropdown}>
-              {PRESSURE_OPTIONS.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className={styles.overlayItem}
-                  onClick={() => {
-                    setPressure(p.id);
-                    setPressureOpen(false);
-                  }}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-          )}
+          <div className={styles.sliderBlock}>
+            <input
+              type="range"
+              className={styles.pressureSlider}
+              min={0}
+              max={2}
+              step={1}
+              value={pressureIndex}
+              style={{ '--fill': `${pressureFillPct}%` }}
+              onChange={(e) => setPressure(PRESSURE_ORDER[Number(e.target.value)].id)}
+              aria-valuetext={PRESSURE_ORDER[pressureIndex].label}
+            />
+           
+          </div>
         </div>
       </section>
 
-      {/* 面试配置 */}
+      {/* 面试语言 */}
       <section className={styles.section}>
-        <h3 className={styles.sectionTitle}>面试配置</h3>
-        <div className={styles.pressureWrap}>
-          <div
-            className={styles.select}
-            onClick={() => setLanguageOpen(!languageOpen)}
-            role="button"
-            tabIndex={0}
-          >
-            <span>{LANGUAGE_OPTIONS.find((l) => l.id === language)?.label}</span>
-            <span className={styles.arrow}>{languageOpen ? '▲' : '▼'}</span>
-          </div>
-          {languageOpen && (
-            <div className={styles.overlayDropdown}>
-              {LANGUAGE_OPTIONS.map((l) => (
-                <button
-                  key={l.id}
-                  type="button"
-                  className={styles.overlayItem}
-                  onClick={() => {
-                    setLanguage(l.id);
-                    setLanguageOpen(false);
-                  }}
-                >
-                  {l.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
       </section>
 
       {/* CTA */}
       <div className={styles.cta}>
-        <Button fullWidth primary onClick={handleStart}>
+        <button type="button" className={styles.startBtn} onClick={handleStart}>
           开始面试
-        </Button>
+        </button>
       </div>
 
       {/* 底部编辑弹窗（全屏宽度） */}

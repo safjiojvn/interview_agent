@@ -38,10 +38,17 @@ export async function postAsrTranscribe(pcmData) {
   const json = await res.json();
   console.log('[ASR API] 响应数据:', json);
 
-  // 返回完整的识别结果，包括语速和时长信息
+  // 后端返回的是列表格式 [{key, text, timestamp, ...}]，需要提取 text
+  let text = '';
+  if (Array.isArray(json) && json.length > 0) {
+    text = json[0].text || '';
+  } else if (typeof json.text === 'string') {
+    text = json.text;
+  }
+
   return {
-    text: json.text || '',
-    speech_rate: json.speech_rate || 0,
-    duration_seconds: json.duration_seconds || 0,
+    text: text,
+    speech_rate: 0,
+    duration_seconds: 0,
   };
 }

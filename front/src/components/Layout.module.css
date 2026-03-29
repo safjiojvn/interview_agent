@@ -3,14 +3,14 @@
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  background: var(--bg);
+  background: #faf9f5;
 }
 
 /* 有底部 Tab：为固定底栏留出空间 */
 .main {
   flex: 1;
   min-height: 0;
-  padding-bottom: 60px;
+  padding-bottom: 76px;
 }
 
 /* 无底部 Tab（岗位管理、编辑岗位等）：子页面可铺满高度（米色底等） */
@@ -23,6 +23,6 @@
 }
 
 .spacer {
-  height: 60px;
+  height: 76px;
   flex-shrink: 0;
 }
