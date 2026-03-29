@@ -7,7 +7,8 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
-from app.config import settings
+from app.db import get_pg_connection
+from app.pg.schema import ensure_pg_schema
 
 logger = logging.getLogger(__name__)
 
@@ -18,25 +19,13 @@ def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _get_pg_conn() -> Any | None:
-    if not settings.POSTGRES_DSN:
-        return None
-    try:
-        import psycopg  # type: ignore
-
-        return psycopg.connect(settings.POSTGRES_DSN)
-    except Exception as e:
-        logger.warning("Postgres 不可用，降级为仅内存: %s", e)
-        return None
-
-
 def init_persistence() -> None:
     """初始化连接并确保表结构存在。"""
     global _pg_init_done
     if _pg_init_done:
         return
     _pg_init_done = True
-    conn = _get_pg_conn()
+    conn = get_pg_connection()
     if conn is None:
         return
     try:
@@ -62,6 +51,7 @@ def init_persistence() -> None:
                     )
                     """
                 )
+                ensure_pg_schema(cur)
     except Exception as e:
         logger.warning("初始化 Postgres 表失败: %s", e)
     finally:
@@ -70,7 +60,7 @@ def init_persistence() -> None:
 
 def save_session(session_id: str, payload: dict[str, Any]) -> None:
     raw = json.dumps(payload, ensure_ascii=False)
-    conn = _get_pg_conn()
+    conn = get_pg_connection()
     if conn is None:
         return
     try:
@@ -92,7 +82,7 @@ def save_session(session_id: str, payload: dict[str, Any]) -> None:
 
 
 def load_session(session_id: str) -> dict[str, Any] | None:
-    conn = _get_pg_conn()
+    conn = get_pg_connection()
     if conn is None:
         return None
     try:
@@ -116,7 +106,7 @@ def load_session(session_id: str) -> dict[str, Any] | None:
 
 def save_report(session_id: str, qa_fingerprint: str, payload: dict[str, Any]) -> None:
     raw = json.dumps(payload, ensure_ascii=False)
-    conn = _get_pg_conn()
+    conn = get_pg_connection()
     if conn is None:
         return
     try:
@@ -138,7 +128,7 @@ def save_report(session_id: str, qa_fingerprint: str, payload: dict[str, Any]) -
 
 
 def load_report(session_id: str, qa_fingerprint: str) -> dict[str, Any] | None:
-    conn = _get_pg_conn()
+    conn = get_pg_connection()
     if conn is None:
         return None
     try:

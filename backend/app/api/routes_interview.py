@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 
 from app.schemas import (
@@ -39,8 +39,12 @@ from app.services.report_html import build_single_file_report_html
 from app.services.report_pdf import render_pdf_from_markdown
 from app.services.report_radar_charts import cleanup_report_assets_for_session, save_radar_images_and_get_links
 from app.services.resume_parser import parse_resume_file
+from app.auth.deps import get_current_user
+from app.auth.schemas import UserPublic
+from app.pg.repositories import profiles
+from app.services.interview_record_service import on_session_created
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(get_current_user)])
 
 #构建评估原始数据
 async def _build_evaluation_raw(session_id: str) -> dict[str, Any]:
@@ -150,19 +154,35 @@ def _to_evaluation_response(data: dict[str, Any]) -> InterviewEvaluationResponse
     response_model=CreateSessionResponse,
     summary="创建面试会话并返回第一题",
 )
-def post_create_session(body: CreateSessionRequest) -> CreateSessionResponse:
+def post_create_session(
+    body: CreateSessionRequest,
+    current_user: UserPublic = Depends(get_current_user),
+) -> CreateSessionResponse:
     try:
         resume_input = _normalize_resume(body.resume)
+        focus = profiles.get_practice_focus_for_user(current_user.id)
+        supplement = (focus.get("text_blob") or "").strip() if body.interview_mode == "practice" else ""
         sid, first_q = create_session(
             jd=body.jd,
             resume=resume_input,
             resume_url=body.resume_url,
             pressure_mode=body.pressure_mode,
+            user_id=current_user.id,
+            interview_mode=body.interview_mode,
+            practice_focus_keywords=focus.get("technical_keywords") or [],
+            practice_behavior_focus=focus.get("behavioral_focus") or [],
+            practice_jd_supplement=supplement,
             background_add_task=None,
         )
+        on_session_created(current_user.id, sid, body.interview_mode, body.jd)
         sess = get_session(sid)
         phase = sess.phase.value if sess else ""
-        return CreateSessionResponse(session_id=sid, first_question=first_q, phase=phase)
+        return CreateSessionResponse(
+            session_id=sid,
+            first_question=first_q,
+            interview_mode=body.interview_mode,
+            phase=phase,
+        )
     except RuntimeError as e:
         raise HTTPException(status_code=503, detail=str(e)) from e
     except Exception as e:

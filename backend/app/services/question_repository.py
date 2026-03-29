@@ -318,10 +318,23 @@ async def retrieve_technical_questions_async(
     resume: str | dict[str, Any],
     *,
     top_k: int = 6,
+    extra_keywords: list[str] | None = None,
 ) -> list[str]:
-    """检索技术题：优先用关键词命中 `tech_question.tags`，不足则随机补齐。"""
+    """检索技术题：优先用关键词命中 `tech_question.tags`，不足则随机补齐。
+
+    practice 模式可将「薄弱技术关键词」置于 extra_keywords 前列，优先命中题库。
+    """
     need = max(int(top_k), 1)
     keywords = _extract_tech_keywords(jd, resume)
+    if extra_keywords:
+        seen = set(keywords)
+        for kw in extra_keywords:
+            k = (kw or "").strip().lower()
+            if k and k not in seen:
+                keywords.insert(0, k)
+                seen.add(k)
+                if len(keywords) >= _MAX_TECH_KEYWORDS:
+                    break
 
     matched: list[str] = []
     if keywords:
@@ -360,10 +373,39 @@ async def retrieve_behavioral_questions_async(
     resume: str | dict[str, Any],
     *,
     top_k: int = 5,
+    focus_keywords: list[str] | None = None,
 ) -> list[str]:
-    """检索行为/软实力题：从 `notech_question` 随机抽取。"""
+    """检索行为/软实力题：从 `notech_question` 抽取；可选 focus_keywords 命中题干含关键字。"""
     del jd, resume
     need = max(int(top_k), 1)
+    kws = [k.strip() for k in (focus_keywords or []) if k and len(k.strip()) >= 2][:6]
+    if kws:
+        where = " OR ".join(["question LIKE %s"] * len(kws))
+        sql = (
+            "SELECT question FROM notech_question "
+            "WHERE question IS NOT NULL AND question <> '' "
+            f"AND ({where}) "
+            "ORDER BY RAND() LIMIT %s"
+        )
+        like_params = tuple(f"%{k}%" for k in kws)
+        matched = await _query_questions(sql, like_params + (need,))
+        if len(matched) >= need:
+            return matched[:need]
+        fill_count = need - len(matched)
+        sql_fill = (
+            "SELECT question FROM notech_question "
+            "WHERE question IS NOT NULL AND question <> '' "
+            "ORDER BY RAND() LIMIT %s"
+        )
+        filler = await _query_questions(sql_fill, (fill_count,))
+        seen = set(matched)
+        for q in filler:
+            if q not in seen:
+                matched.append(q)
+                seen.add(q)
+            if len(matched) >= need:
+                break
+        return matched[:need]
     sql = (
         "SELECT question FROM notech_question "
         "WHERE question IS NOT NULL AND question <> '' "
@@ -377,9 +419,14 @@ def retrieve_technical_questions(
     resume: str | dict[str, Any],
     *,
     top_k: int = 6,
+    extra_keywords: list[str] | None = None,
 ) -> list[str]:
     """同步包装：检索技术题。"""
-    return _run_coro_sync(retrieve_technical_questions_async(jd, resume, top_k=top_k))
+    return _run_coro_sync(
+        retrieve_technical_questions_async(
+            jd, resume, top_k=top_k, extra_keywords=extra_keywords
+        )
+    )
 
 
 def retrieve_behavioral_questions(
@@ -387,6 +434,11 @@ def retrieve_behavioral_questions(
     resume: str | dict[str, Any],
     *,
     top_k: int = 5,
+    focus_keywords: list[str] | None = None,
 ) -> list[str]:
     """同步包装：检索行为/软实力题。"""
-    return _run_coro_sync(retrieve_behavioral_questions_async(jd, resume, top_k=top_k))
+    return _run_coro_sync(
+        retrieve_behavioral_questions_async(
+            jd, resume, top_k=top_k, focus_keywords=focus_keywords
+        )
+    )

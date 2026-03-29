@@ -18,6 +18,10 @@ class CreateSessionRequest(BaseModel):
         default=None,
         description="语气模式：gentle / normal / stress，默认 normal",
     )
+    interview_mode: Literal["full", "practice"] = Field(
+        default="full",
+        description="全真模式：仅依据 JD+简历，不利用历史薄弱点；练习模式：结合 Postgres 中积累的薄弱维度与 MySQL 题库定向出题",
+    )
 
 
 class CreateSessionResponse(BaseModel):
@@ -25,6 +29,10 @@ class CreateSessionResponse(BaseModel):
     first_question: str = Field(
         ...,
         description="第一题：开场欢迎语（含「欢迎参加本次……的面试」）+ 请候选人自我介绍",
+    )
+    interview_mode: str = Field(
+        default="full",
+        description="与请求一致：full 全真 / practice 练习",
     )
     phase: str = Field(
         ...,
@@ -57,6 +65,7 @@ class SessionSummaryResponse(BaseModel):
     session_id: str = Field(..., description="会话 ID")
     jd: str = Field(..., description="岗位描述")
     resume_url: str | None = Field(default=None, description="简历链接")
+    interview_mode: str = Field(default="full", description="全真或练习")
     phase: str = Field(..., description="当前环节")
     question_count: int = Field(..., description="问题总数")
     created_at: str = Field(..., description="创建时间")

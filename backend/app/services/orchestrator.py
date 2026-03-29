@@ -76,6 +76,11 @@ class InterviewSession:
     resume: str | dict[str, Any]
     resume_url: str | None = None #简历文件URL
     pressure_mode: str = "normal"
+    user_id: str | None = None
+    interview_mode: str = "full"
+    practice_focus_keywords: list[str] = field(default_factory=list)
+    practice_behavior_focus: list[str] = field(default_factory=list)
+    practice_jd_supplement: str = ""
     phase: InterviewPhase = InterviewPhase.SELF_INTRO
     tech_rag_pool: list[str] = field(default_factory=list)
     beh_rag_pool: list[str] = field(default_factory=list)
@@ -234,6 +239,14 @@ def _answered_segments_count(qa: QAPair) -> int:
 _sessions: dict[str, InterviewSession] = {}
 
 
+def _jd_for_prompt(session: InterviewSession) -> str:
+    """练习模式在 JD 后附加薄弱说明，供 LLM 与出题使用；报告仍以原始 jd 为准。"""
+    sup = (session.practice_jd_supplement or "").strip()
+    if session.interview_mode == "practice" and sup:
+        return f"{session.jd}\n\n【本场为练习模式，请侧重以下薄弱能力】{sup}"
+    return session.jd
+
+
 def _serialize_session(session: InterviewSession) -> dict[str, Any]:
     return {
         "session_id": session.session_id,
@@ -241,6 +254,11 @@ def _serialize_session(session: InterviewSession) -> dict[str, Any]:
         "resume": session.resume,
         "resume_url": session.resume_url,
         "pressure_mode": session.pressure_mode,
+        "user_id": session.user_id,
+        "interview_mode": session.interview_mode,
+        "practice_focus_keywords": session.practice_focus_keywords,
+        "practice_behavior_focus": session.practice_behavior_focus,
+        "practice_jd_supplement": session.practice_jd_supplement,
         "phase": session.phase.value,
         "tech_rag_pool": session.tech_rag_pool,
         "beh_rag_pool": session.beh_rag_pool,
@@ -301,6 +319,11 @@ def _deserialize_session(data: dict[str, Any]) -> InterviewSession:
         resume=data.get("resume") or "",
         resume_url=data.get("resume_url"),
         pressure_mode=str(data.get("pressure_mode") or "normal"),
+        user_id=data.get("user_id"),
+        interview_mode=str(data.get("interview_mode") or "full"),
+        practice_focus_keywords=list(data.get("practice_focus_keywords") or []),
+        practice_behavior_focus=list(data.get("practice_behavior_focus") or []),
+        practice_jd_supplement=str(data.get("practice_jd_supplement") or ""),
         phase=phase,
         tech_rag_pool=list(data.get("tech_rag_pool") or []),
         beh_rag_pool=list(data.get("beh_rag_pool") or []),
@@ -322,11 +345,23 @@ def _deserialize_session(data: dict[str, Any]) -> InterviewSession:
     )
 
 
+_completed_session_hooks: set[str] = set()
+
+
 def _persist_session(session: InterviewSession) -> None:
     try:
         save_session(session.session_id, _serialize_session(session))
     except Exception:
         pass
+    if session.phase == InterviewPhase.COMPLETED and session.session_id:
+        if session.session_id not in _completed_session_hooks:
+            _completed_session_hooks.add(session.session_id)
+            try:
+                from app.services.interview_record_service import on_interview_completed
+
+                on_interview_completed(session)
+            except Exception:
+                pass
 
 
 def _current_round_question_text(concat_question: str) -> str:
@@ -370,7 +405,9 @@ def _first_behavioral_round_after_technical(
     session.phase = InterviewPhase.BEH_RAG
     session.beh_rag_asked = 0
     session.tech_project_index = 0
-    trans = transition_from_technical(session.jd, session.resume, pressure_mode=session.pressure_mode)
+    trans = transition_from_technical(
+        _jd_for_prompt(session), session.resume, pressure_mode=session.pressure_mode
+    )
     trans = strip_leading_greeting(normalize_question_text(trans))
     if not session.beh_rag_pool:
         if BEH_STORY_COUNT <= 0:
@@ -386,7 +423,7 @@ def _first_behavioral_round_after_technical(
         session.beh_story_index = 1
         hist = _compact_history(session)
         q = generate_scenario_question(
-            session.jd,
+            _jd_for_prompt(session),
             session.resume,
             hist,
             story_index=1,
@@ -407,7 +444,7 @@ def _first_behavioral_round_after_technical(
         return _last_question(session), False, None, {"phase": session.phase.value}
     first_b = session.beh_rag_pool[0]
     q_beh = beh_polish_rag(
-        session.jd,
+        _jd_for_prompt(session),
         session.resume,
         first_b,
         index_one_based=1,
@@ -469,7 +506,7 @@ def _schedule_async_eval(
                 ev = evaluate_single_answer_sync(
                     question=str(seg.get("question") or ""),
                     answer=str(seg.get("answer") or ""),
-                    jd=sess.jd,
+                    jd=_jd_for_prompt(sess),
                     resume=sess.resume,
                     agent_label=str(meta.get("agent", "")),
                     phase=str(meta.get("phase", "")),
@@ -482,7 +519,7 @@ def _schedule_async_eval(
                 ev = evaluate_single_answer_sync(
                     question=qa.question,
                     answer=qa.answer or "",
-                    jd=sess.jd,
+                    jd=_jd_for_prompt(sess),
                     resume=sess.resume,
                     agent_label=str(meta.get("agent", "")),
                     phase=str(meta.get("phase", "")),
@@ -505,6 +542,11 @@ def create_session(
     resume: str | dict[str, Any],
     resume_url: str | None,
     pressure_mode: str | None,
+    user_id: str | None = None,
+    interview_mode: str = "full",
+    practice_focus_keywords: list[str] | None = None,
+    practice_behavior_focus: list[str] | None = None,
+    practice_jd_supplement: str = "",
     background_add_task: Callable[..., Any] | None = None,
 ) -> tuple[str, str]:
     sid = str(uuid.uuid4())
@@ -512,8 +554,28 @@ def create_session(
     if mode not in {"gentle", "normal", "stress"}:
         mode = "normal"
 
-    tech_pool = retrieve_technical_questions(jd, resume, top_k=max(TECH_RAG_COUNT + 2, 6))
-    beh_pool = retrieve_behavioral_questions(jd, resume, top_k=max(BEH_RAG_COUNT + 2, 5))
+    im = (interview_mode or "full").lower().strip()
+    if im not in ("full", "practice"):
+        im = "full"
+
+    extra_kw = list(practice_focus_keywords or [])
+    beh_kw = list(practice_behavior_focus or [])
+    if im == "practice":
+        tech_pool = retrieve_technical_questions(
+            jd,
+            resume,
+            top_k=max(TECH_RAG_COUNT + 2, 6),
+            extra_keywords=extra_kw if extra_kw else None,
+        )
+        beh_pool = retrieve_behavioral_questions(
+            jd,
+            resume,
+            top_k=max(BEH_RAG_COUNT + 2, 5),
+            focus_keywords=beh_kw if beh_kw else None,
+        )
+    else:
+        tech_pool = retrieve_technical_questions(jd, resume, top_k=max(TECH_RAG_COUNT + 2, 6))
+        beh_pool = retrieve_behavioral_questions(jd, resume, top_k=max(BEH_RAG_COUNT + 2, 5))
 
     session = InterviewSession(
         session_id=sid,
@@ -521,15 +583,18 @@ def create_session(
         resume=resume,
         resume_url=resume_url,
         pressure_mode=mode,
+        user_id=user_id,
+        interview_mode=im,
+        practice_focus_keywords=extra_kw,
+        practice_behavior_focus=beh_kw,
+        practice_jd_supplement=practice_jd_supplement or "",
         phase=InterviewPhase.SELF_INTRO,
         tech_rag_pool=tech_pool,
         beh_rag_pool=beh_pool,
     )
     _sessions[sid] = session
 
-    # 如果技术题库不足（甚至为空），后续在技术 RAG 阶段会用技术栈兜底生成通用题目。
-
-    opener = opening_message(jd, resume, pressure_mode=mode)
+    opener = opening_message(_jd_for_prompt(session), resume, pressure_mode=mode)
     combined = f"{opener.rstrip()}{SELF_INTRO_PROMPT}".strip()
 
     session.add_qa(
@@ -581,7 +646,7 @@ def submit_answer_and_next_question(
         if idx < len(session.tech_rag_pool):
             base = session.tech_rag_pool[idx]
             q = tech_polish_rag(
-                session.jd,
+                _jd_for_prompt(session),
                 session.resume,
                 base,
                 index_one_based=idx + 1,
@@ -591,7 +656,7 @@ def submit_answer_and_next_question(
             # 技术题库抽取不足：使用技术栈生成兜底通用题目
             tech_keywords = extract_tech_stack_keywords(session.jd, session.resume)
             q = generate_tech_stack_question(
-                session.jd,
+                _jd_for_prompt(session),
                 session.resume,
                 tech_keywords,
                 index_one_based=idx + 1,
@@ -618,7 +683,7 @@ def submit_answer_and_next_question(
             if idx < len(session.tech_rag_pool):
                 base = session.tech_rag_pool[idx]
                 q = tech_polish_rag(
-                    session.jd,
+                    _jd_for_prompt(session),
                     session.resume,
                     base,
                     index_one_based=idx + 1,
@@ -628,7 +693,7 @@ def submit_answer_and_next_question(
                 # 题库不足：补齐通用技术题
                 tech_keywords = extract_tech_stack_keywords(session.jd, session.resume)
                 q = generate_tech_stack_question(
-                    session.jd,
+                    _jd_for_prompt(session),
                     session.resume,
                     tech_keywords,
                     index_one_based=idx + 1,
@@ -653,7 +718,7 @@ def submit_answer_and_next_question(
         session.tech_project_index = 1
         hist = _compact_history(session)
         q, tech_fu = generate_project_grilling_question(
-            session.jd,
+            _jd_for_prompt(session),
             session.resume,
             hist,
             project_index=1,
@@ -685,7 +750,7 @@ def submit_answer_and_next_question(
             wip = n_ans + 1
             hist = _compact_history(session)
             q, tech_fu = generate_project_grilling_question(
-                session.jd,
+                _jd_for_prompt(session),
                 session.resume,
                 hist,
                 project_index=session.tech_project_index,
@@ -710,7 +775,7 @@ def submit_answer_and_next_question(
             session.tech_project_index += 1
             hist = _compact_history(session)
             q, tech_fu = generate_project_grilling_question(
-                session.jd,
+                _jd_for_prompt(session),
                 session.resume,
                 hist,
                 project_index=session.tech_project_index,
@@ -737,7 +802,7 @@ def submit_answer_and_next_question(
             idx = session.beh_rag_asked
             base = session.beh_rag_pool[idx]
             q = beh_polish_rag(
-                session.jd,
+                _jd_for_prompt(session),
                 session.resume,
                 base,
                 index_one_based=idx + 1,
@@ -765,7 +830,7 @@ def submit_answer_and_next_question(
         session.beh_story_index = 1
         hist = _compact_history(session)
         q = generate_scenario_question(
-            session.jd,
+            _jd_for_prompt(session),
             session.resume,
             hist,
             story_index=1,
@@ -796,7 +861,7 @@ def submit_answer_and_next_question(
             wip = n_ans + 1
             hist = _compact_history(session)
             q = generate_scenario_question(
-                session.jd,
+                _jd_for_prompt(session),
                 session.resume,
                 hist,
                 story_index=session.beh_story_index,
@@ -820,7 +885,7 @@ def submit_answer_and_next_question(
             session.beh_story_index += 1
             hist = _compact_history(session)
             q = generate_scenario_question(
-                session.jd,
+                _jd_for_prompt(session),
                 session.resume,
                 hist,
                 story_index=session.beh_story_index,
@@ -858,6 +923,7 @@ def get_session_summary(session_id: str) -> dict[str, Any]:
         "session_id": session.session_id,
         "jd": session.jd,
         "resume_url": session.resume_url,
+        "interview_mode": session.interview_mode,
         "phase": session.phase.value,
         "question_count": len(session.qa_history),
         "created_at": session.created_at.isoformat(),
