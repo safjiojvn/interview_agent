@@ -41,7 +41,8 @@ from app.services.report_radar_charts import cleanup_report_assets_for_session, 
 from app.services.resume_parser import parse_resume_file
 from app.auth.deps import get_current_user
 from app.auth.schemas import UserPublic
-from app.pg.repositories import profiles
+from app.pg.repositories import interview_records, profiles
+from app.pg.repositories import user_jobs as user_jobs_repo
 from app.services.interview_record_service import on_session_created
 
 router = APIRouter(dependencies=[Depends(get_current_user)])
@@ -72,7 +73,7 @@ async def _build_evaluation_raw(session_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="没有已回答的记录。")
 
     try:
-        return generate_interview_evaluation(
+        data = generate_interview_evaluation(
             session_id=session_id,
             jd=session.jd,
             resume=session.resume,
@@ -86,6 +87,14 @@ async def _build_evaluation_raw(session_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=503, detail=str(e)) from e
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"生成评估失败: {e}") from e
+
+    try:
+        interview_records.update_overall_score(session_id, data.get("overall_score"))
+    except Exception:
+        pass
+
+    return data
+
 
 #标准化简历数据
 def _normalize_resume(resume_input: Any) -> str | dict[str, Any]:
@@ -158,6 +167,14 @@ def post_create_session(
     body: CreateSessionRequest,
     current_user: UserPublic = Depends(get_current_user),
 ) -> CreateSessionResponse:
+    job_id: str | None = body.job_id
+    if job_id:
+        job_row = user_jobs_repo.get_user_job(current_user.id, job_id)
+        if not job_row:
+            raise HTTPException(
+                status_code=400,
+                detail="岗位不存在或不属于当前用户，请先通过 POST /api/user/jobs 创建",
+            )
     try:
         resume_input = _normalize_resume(body.resume)
         focus = profiles.get_practice_focus_for_user(current_user.id)
@@ -174,7 +191,9 @@ def post_create_session(
             practice_jd_supplement=supplement,
             background_add_task=None,
         )
-        on_session_created(current_user.id, sid, body.interview_mode, body.jd)
+        on_session_created(
+            current_user.id, sid, body.interview_mode, body.jd, job_id=job_id
+        )
         sess = get_session(sid)
         phase = sess.phase.value if sess else ""
         return CreateSessionResponse(

@@ -78,6 +78,25 @@ def ensure_pg_schema(cur: Any) -> None:
 
     cur.execute(
         """
+        CREATE TABLE IF NOT EXISTS user_jobs (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            title TEXT NOT NULL DEFAULT '',
+            jd_text TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        """
+    )
+    cur.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_user_jobs_user_created
+        ON user_jobs (user_id, created_at DESC)
+        """
+    )
+
+    cur.execute(
+        """
         CREATE TABLE IF NOT EXISTS interview_records (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
             user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -89,8 +108,29 @@ def ensure_pg_schema(cur: Any) -> None:
             weak_points_json JSONB,
             summary_json JSONB,
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-            completed_at TIMESTAMPTZ
+            completed_at TIMESTAMPTZ,
+            job_id UUID REFERENCES user_jobs(id) ON DELETE SET NULL,
+            duration_seconds INTEGER,
+            overall_score DOUBLE PRECISION
         )
+        """
+    )
+    cur.execute(
+        """
+        ALTER TABLE interview_records
+        ADD COLUMN IF NOT EXISTS job_id UUID REFERENCES user_jobs(id) ON DELETE SET NULL
+        """
+    )
+    cur.execute(
+        """
+        ALTER TABLE interview_records
+        ADD COLUMN IF NOT EXISTS duration_seconds INTEGER
+        """
+    )
+    cur.execute(
+        """
+        ALTER TABLE interview_records
+        ADD COLUMN IF NOT EXISTS overall_score DOUBLE PRECISION
         """
     )
     cur.execute(

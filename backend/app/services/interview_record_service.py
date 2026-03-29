@@ -23,6 +23,7 @@ def on_session_created(
     session_id: str,
     interview_mode: str,
     jd: str,
+    job_id: str | None = None,
 ) -> None:
     if not _should_persist_user(user_id):
         return
@@ -33,6 +34,7 @@ def on_session_created(
             session_id,
             interview_mode,
             excerpt,
+            job_id=job_id,
         )
     except Exception as e:
         logger.warning("on_session_created: %s", e)

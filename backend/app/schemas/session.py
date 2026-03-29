@@ -22,6 +22,10 @@ class CreateSessionRequest(BaseModel):
         default="full",
         description="全真模式：仅依据 JD+简历，不利用历史薄弱点；练习模式：结合 Postgres 中积累的薄弱维度与 MySQL 题库定向出题",
     )
+    job_id: str | None = Field(
+        default=None,
+        description="可选：关联用户在服务端保存的岗位（POST /api/user/jobs），用于按岗统计",
+    )
 
 
 class CreateSessionResponse(BaseModel):
