@@ -73,7 +73,8 @@ def _clip_dim(v: float) -> float:
     return round(max(0.0, min(10.0, float(v))), 1)
 
 
-def _replay_fields_from_async_ev(ev: dict[str, Any]) -> dict[str, Any]:
+def _replay_five_fields_from_async_ev(ev: dict[str, Any]) -> dict[str, Any]:
+    """与 API 逐题复盘一致的三个评分字段（不含 question/answer）。"""
     score_raw = ev.get("score")
     if score_raw is None:
         score_raw = ev.get("score_0_100")
@@ -82,52 +83,48 @@ def _replay_fields_from_async_ev(ev: dict[str, Any]) -> dict[str, Any]:
     except (TypeError, ValueError):
         score = 0.0
     imp = (ev.get("improvement") or ev.get("improvement_suggestion") or ev.get("suggestions") or "").strip()
-    ds = ev.get("dimension_scores")
     return {
         "score": score,
         "evaluation": str(ev.get("evaluation") or ev.get("summary") or ""),
         "improvement": imp,
-        "evidence": str(ev.get("evidence") or ""),
-        "dimension_scores": ds if isinstance(ds, dict) else {},
     }
 
 
 def _build_interview_replay_from_async(answered_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """逐题复盘数据全部来自异步单题评估（async_evaluation）；含追问时按主问/追问分段。"""
+    """逐题复盘来自 async_evaluation；含追问时顶层字段仅主问，segments 仅含各次追问（不含主问）。"""
     out: list[dict[str, Any]] = []
     for item in answered_items:
         meta = item.get("meta") or {}
         segs = meta.get("segments")
         if isinstance(segs, list) and len(segs) > 1:
+            main_seg = segs[0]
+            if not str(main_seg.get("answer") or "").strip():
+                continue
+            ev_m = main_seg.get("async_evaluation")
+            main_fields = _replay_five_fields_from_async_ev(ev_m if isinstance(ev_m, dict) else {})
             seg_out: list[dict[str, Any]] = []
-            for i, seg in enumerate(segs):
+            for seg in segs[1:]:
                 if not str(seg.get("answer") or "").strip():
                     continue
                 ev = seg.get("async_evaluation")
                 evd = ev if isinstance(ev, dict) else {}
-                fields = _replay_fields_from_async_ev(evd)
-                label = "主问" if i == 0 else f"追问 {i}"
-                role = "main" if i == 0 else "follow_up"
+                fields = _replay_five_fields_from_async_ev(evd)
                 seg_out.append(
                     {
-                        "label": label,
-                        "role": role,
                         "question": str(seg.get("question") or ""),
                         "answer": str(seg.get("answer") or ""),
-                        **fields,
+                        "score": fields["score"],
+                        "evaluation": fields["evaluation"],
+                        "improvement": fields["improvement"],
                     }
                 )
-            if not seg_out:
-                continue
-            scores = [float(s["score"]) for s in seg_out]
-            agg = round(sum(scores) / len(scores), 1) if scores else 0.0
             out.append(
                 {
-                    "question": item.get("question") or "",
-                    "answer": item.get("answer") or "",
-                    "score": agg,
-                    "evaluation": "",
-                    "improvement": "",
+                    "question": str(main_seg.get("question") or ""),
+                    "answer": str(main_seg.get("answer") or ""),
+                    "score": main_fields["score"],
+                    "evaluation": main_fields["evaluation"],
+                    "improvement": main_fields["improvement"],
                     "segments": seg_out,
                 }
             )
@@ -136,12 +133,14 @@ def _build_interview_replay_from_async(answered_items: list[dict[str, Any]]) -> 
         a = item.get("answer") or ""
         raw_ev = item.get("async_evaluation")
         ev = raw_ev if isinstance(raw_ev, dict) else {}
-        fields = _replay_fields_from_async_ev(ev)
+        fields = _replay_five_fields_from_async_ev(ev)
         out.append(
             {
                 "question": q,
                 "answer": a,
-                **fields,
+                "score": fields["score"],
+                "evaluation": fields["evaluation"],
+                "improvement": fields["improvement"],
             }
         )
     return out

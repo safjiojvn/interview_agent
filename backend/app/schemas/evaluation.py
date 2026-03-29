@@ -32,27 +32,29 @@ class DimensionCommentary(BaseModel):
 
 
 class InterviewReplaySegment(BaseModel):
-    label: str = Field(default="", description="展示用标签，如 主问、追问 1")
-    role: str = Field(default="", description="main 或 follow_up")
-    question: str = Field(default="", description="该段题干")
-    answer: str = Field(default="", description="该段回答")
-    score: float = Field(default=0.0, ge=0.0, le=100.0, description="该段得分 0~100")
-    evaluation: str = Field(default="", description="该段评估要点")
-    improvement: str = Field(default="", description="该段优化建议")
-    evidence: str = Field(default="", description="该段终局评估依据")
-    dimension_scores: dict[str, Any] = Field(default_factory=dict, description="该段维度得分 0~10")
+    """单次追问复盘（不含主问）；字段与主问结构一致。"""
+
+    question: str = Field(default="", description="追问题干")
+    answer: str = Field(default="", description="追问对应的回答原文")
+    score: float = Field(default=0.0, ge=0.0, le=100.0, description="该追问回答得分 0~100")
+    evaluation: str = Field(default="", description="针对该追问回答的评估")
+    improvement: str = Field(default="", description="针对该追问回答的改进意见")
+
+    model_config = {"extra": "ignore"}
 
 
 class InterviewReplayItem(BaseModel):
-    question: str = Field(..., description="题目（含追问时为主问+追问拼接，便于兼容）")
-    answer: str = Field(..., description="候选人回答全文（含追问时为多段拼接）")
-    score: float = Field(..., ge=0.0, le=100.0, description="本题得分（多段时为各段均分）")
-    evaluation: str = Field(default="", description="评估要点/简评（无分段时有效）")
-    improvement: str = Field(default="", description="优化建议（无分段时有效）")
+    question: str = Field(..., description="主问题题干（不含追问题目）")
+    answer: str = Field(..., description="主问题回答原文")
+    score: float = Field(..., ge=0.0, le=100.0, description="主问题得分 0~100")
+    evaluation: str = Field(default="", description="针对主问题回答的评估")
+    improvement: str = Field(default="", description="针对主问题回答的改进意见")
     segments: list[InterviewReplaySegment] | None = Field(
         default=None,
-        description="主问与追问分段复盘；存在时以分段为准展示",
+        description="若有追问：仅包含各次追问（追问1、追问2…），不含主问",
     )
+
+    model_config = {"extra": "ignore"}
 
 
 class FinalSummary(BaseModel):
