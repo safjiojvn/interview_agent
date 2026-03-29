@@ -156,26 +156,31 @@ def generate_project_grilling_question(
     resume: str | dict[str, Any],
     history_text: str,
     *,
-    round_one_based: int,
+    project_index: int,
+    within_project_turn: int,
     pressure_mode: str = "normal",
 ) -> tuple[str, bool]:
-    """返回 (题目正文, 是否视为对上一轮同一项目线的追问)。首轮固定为 False。"""
+    """返回 (题目正文, 是否视为对上一轮同一项目线的追问)。项目首问 (within_project_turn==1) 固定为 False。"""
     mode = _normalize_pressure_mode(pressure_mode)
     agent = _get_agent(mode)
     resume_text = format_resume_for_prompt(resume)
     if agent is None:
         # 与 polish_rag_question 一致：无 Agno/Key 时不中断流程，用固定追问便于本地/Swagger 联调
+        if within_project_turn <= 1:
+            q = normalize_question_text(
+                f"请结合简历中第 {project_index} 段重点展开的项目经历，说明你负责的核心模块、主要技术栈，以及一个难点与解决思路。"
+            )
+            return q, False
         q = normalize_question_text(
-            f"请结合简历中另一段或尚未充分展开的项目经历（第 {round_one_based} 轮）："
-            "说明你负责的核心模块、主要技术栈，以及一个难点与解决思路。"
+            "请在上一个项目话题上继续展开：当时的架构或关键实现里，你遇到的最大难点是什么，如何验证与上线？"
         )
-        # 联调文案偏向「换一段经历」，视为新开项目段首问
-        return q, False
+        return q, True
     prompt = build_project_grilling_prompt(
         jd=jd,
         resume_text=resume_text,
         history_text=history_text,
-        round_one_based=round_one_based,
+        project_index=project_index,
+        within_project_turn=within_project_turn,
     )
     r = agent.run(prompt)
     out = (r.content or "").strip() if r and r.content else ""
@@ -184,7 +189,7 @@ def generate_project_grilling_question(
     q, follows = _parse_grilling_model_output(out)
     if not q:
         return "", False
-    if round_one_based <= 1:
+    if within_project_turn <= 1:
         return q, False
     if follows is None:
         follows = True

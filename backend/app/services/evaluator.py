@@ -73,29 +73,75 @@ def _clip_dim(v: float) -> float:
     return round(max(0.0, min(10.0, float(v))), 1)
 
 
+def _replay_fields_from_async_ev(ev: dict[str, Any]) -> dict[str, Any]:
+    score_raw = ev.get("score")
+    if score_raw is None:
+        score_raw = ev.get("score_0_100")
+    try:
+        score = _clip_score(float(score_raw)) if score_raw is not None else 0.0
+    except (TypeError, ValueError):
+        score = 0.0
+    imp = (ev.get("improvement") or ev.get("improvement_suggestion") or ev.get("suggestions") or "").strip()
+    ds = ev.get("dimension_scores")
+    return {
+        "score": score,
+        "evaluation": str(ev.get("evaluation") or ev.get("summary") or ""),
+        "improvement": imp,
+        "evidence": str(ev.get("evidence") or ""),
+        "dimension_scores": ds if isinstance(ds, dict) else {},
+    }
+
+
 def _build_interview_replay_from_async(answered_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """逐题复盘数据全部来自异步单题评估（async_evaluation）"""
+    """逐题复盘数据全部来自异步单题评估（async_evaluation）；含追问时按主问/追问分段。"""
     out: list[dict[str, Any]] = []
     for item in answered_items:
+        meta = item.get("meta") or {}
+        segs = meta.get("segments")
+        if isinstance(segs, list) and len(segs) > 1:
+            seg_out: list[dict[str, Any]] = []
+            for i, seg in enumerate(segs):
+                if not str(seg.get("answer") or "").strip():
+                    continue
+                ev = seg.get("async_evaluation")
+                evd = ev if isinstance(ev, dict) else {}
+                fields = _replay_fields_from_async_ev(evd)
+                label = "主问" if i == 0 else f"追问 {i}"
+                role = "main" if i == 0 else "follow_up"
+                seg_out.append(
+                    {
+                        "label": label,
+                        "role": role,
+                        "question": str(seg.get("question") or ""),
+                        "answer": str(seg.get("answer") or ""),
+                        **fields,
+                    }
+                )
+            if not seg_out:
+                continue
+            scores = [float(s["score"]) for s in seg_out]
+            agg = round(sum(scores) / len(scores), 1) if scores else 0.0
+            out.append(
+                {
+                    "question": item.get("question") or "",
+                    "answer": item.get("answer") or "",
+                    "score": agg,
+                    "evaluation": "",
+                    "improvement": "",
+                    "segments": seg_out,
+                }
+            )
+            continue
         q = item.get("question") or ""
         a = item.get("answer") or ""
         raw_ev = item.get("async_evaluation")
         ev = raw_ev if isinstance(raw_ev, dict) else {}
-        score_raw = ev.get("score")
-        if score_raw is None:
-            score_raw = ev.get("score_0_100")
-        try:
-            score = _clip_score(float(score_raw)) if score_raw is not None else 0.0
-        except (TypeError, ValueError):
-            score = 0.0
-        imp = (ev.get("improvement") or ev.get("improvement_suggestion") or ev.get("suggestions") or "").strip()
+        fields = _replay_fields_from_async_ev(ev)
         out.append(
             {
                 "question": q,
                 "answer": a,
-                "score": score,
-                "improvement": imp,
-                "evaluation": str(ev.get("evaluation") or ev.get("summary") or ""),
+                **fields,
             }
         )
     return out
@@ -123,6 +169,27 @@ def generate_interview_evaluation_llm(
 
     replay_summary_lines: list[str] = []
     for i, item in enumerate(answered_items):
+        meta = item.get("meta") or {}
+        segs = meta.get("segments")
+        if isinstance(segs, list) and len(segs) > 1:
+            for j, seg in enumerate(segs):
+                if not str(seg.get("answer") or "").strip():
+                    continue
+                ev_raw = seg.get("async_evaluation")
+                ev = ev_raw if isinstance(ev_raw, dict) else {}
+                question = str(seg.get("question") or "")[:120]
+                dim_scores = ev.get("dimension_scores")
+                dim_str = ""
+                if isinstance(dim_scores, dict) and dim_scores:
+                    dim_str = f" 维度:{str(dim_scores)[:120]}"
+                score = ev.get("score") if ev.get("score") is not None else ev.get("score_0_100", "")
+                key_points = str(ev.get("evaluation") or ev.get("summary") or "")[:80]
+                evidence = str(ev.get("evidence") or "")[:120]
+                tag = "主问" if j == 0 else f"追问{j}"
+                replay_summary_lines.append(
+                    f"题{i+1}-{tag} 题目:{question} 得分:{score} 要点:{key_points} 依据:{evidence}{dim_str}"
+                )
+            continue
         ev_raw = item.get("async_evaluation")
         ev = ev_raw if isinstance(ev_raw, dict) else {}
         question = str(item.get("question") or "")[:120]

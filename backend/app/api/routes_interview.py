@@ -23,6 +23,7 @@ from app.schemas.evaluation import (
     DimensionCommentary,
     FinalSummary,
     InterviewReplayItem,
+    InterviewReplaySegment,
     NonTechnicalRadar,
     TechnicalRadar,
 )
@@ -95,16 +96,31 @@ def _to_evaluation_response(data: dict[str, Any]) -> InterviewEvaluationResponse
     fs = data.get("final_summary") or {}
     dc = data.get("dimension_commentary") or {}
     replay_raw = data.get("interview_replay") or []
-    replay = [
-        InterviewReplayItem(
-            question=item.get("question", ""),
-            answer=item.get("answer", ""),
-            score=float(item.get("score", 0)),
-            evaluation=item.get("evaluation", ""),
-            improvement=item.get("improvement", ""),
-        )
-        for item in replay_raw
-    ]
+    replay: list[InterviewReplayItem] = []
+    for item in replay_raw:
+        seg_raw = item.get("segments")
+        if seg_raw:
+            replay.append(
+                InterviewReplayItem(
+                    question=item.get("question", ""),
+                    answer=item.get("answer", ""),
+                    score=float(item.get("score", 0)),
+                    evaluation=item.get("evaluation", ""),
+                    improvement=item.get("improvement", ""),
+                    segments=[InterviewReplaySegment(**x) for x in seg_raw],
+                )
+            )
+        else:
+            replay.append(
+                InterviewReplayItem(
+                    question=item.get("question", ""),
+                    answer=item.get("answer", ""),
+                    score=float(item.get("score", 0)),
+                    evaluation=item.get("evaluation", ""),
+                    improvement=item.get("improvement", ""),
+                    segments=None,
+                )
+            )
     return InterviewEvaluationResponse(
         session_id=data["session_id"],
         overall_score=float(data["overall_score"]),
@@ -178,20 +194,26 @@ def post_answer(body: NextQuestionRequest, background_tasks: BackgroundTasks) ->
             )
         last_meta = (sess.qa_history[-1].meta if sess and sess.qa_history else {}) or {}
         kind = str(last_meta.get("kind", ""))
-        try:
-            rnd = int(last_meta.get("round") or 1)
-        except (TypeError, ValueError):
-            rnd = 1
-        # 项目深挖：以 meta.is_follow_up 为准（新开一段项目经历的首问为 false）；情景题仍按轮次
-        if kind == "tech_project":
-            if "is_follow_up" in last_meta:
-                is_fu = bool(last_meta.get("is_follow_up"))
-            else:
-                is_fu = rnd >= 2
-        elif kind == "behavioral_story":
-            is_fu = rnd >= 2
-        else:
+        segs = last_meta.get("segments")
+        # 有分段时：当前展示为最后一段题干，len>1 即追问轮（与 _last_question 一致）
+        if isinstance(segs, list) and len(segs) > 1:
+            is_fu = True
+        elif isinstance(segs, list) and len(segs) == 1:
             is_fu = False
+        else:
+            try:
+                rnd = int(last_meta.get("round") or 1)
+            except (TypeError, ValueError):
+                rnd = 1
+            if kind == "tech_project":
+                if "is_follow_up" in last_meta:
+                    is_fu = bool(last_meta.get("is_follow_up"))
+                else:
+                    is_fu = rnd >= 2
+            elif kind == "behavioral_story":
+                is_fu = rnd >= 2
+            else:
+                is_fu = False
         return NextQuestionResponse(
             question=q or "",
             question_number=n,

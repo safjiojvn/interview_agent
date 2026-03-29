@@ -31,11 +31,24 @@ from app.services.technical_agent import (
     generate_tech_stack_question,  # 题库不足兜底题
     polish_rag_question as tech_polish_rag,  # 润色RAG问题
 )
-#问题数量设置
-TECH_RAG_COUNT = 1       # 技术RAG问题数量
-TECH_PROJECT_ROUNDS = 1  # 技术深挖轮数
-BEH_RAG_COUNT = 1       # 行为RAG问题数量
-BEH_STORY_ROUNDS = 1    # 行为情景轮数
+# 面试节奏（RAG 题为题库独立题，无追问；深挖/情景为「话题内主问 + 最多 2 次追问」）
+TECH_RAG_COUNT = 1  # 技术题库独立题数量（逐题立即下一题，不依赖上一题异步评估完成）
+TECH_PROJECT_COUNT = 1  # 技术深挖：要拷打的项目数量（每项目 1 道主问 + 最多 2 次追问后换下一项目）
+TECH_PROJECT_MAX_FOLLOWUPS = 2  # 每个项目允许的追问次数（不含主问）
+BEH_RAG_COUNT = 1  # 行为题库独立题数量
+BEH_STORY_COUNT = 1  # 行为情景：要展开的话题数量（每话题 1 道主问 + 最多 2 次追问后换下一话题）
+BEH_STORY_MAX_FOLLOWUPS = 2  # 每个情景话题允许的追问次数（不含主问）
+
+
+def _tech_project_segment_cap() -> int:
+    """单项目内总轮数 = 1 主问 + N 追问。"""
+    return 1 + TECH_PROJECT_MAX_FOLLOWUPS
+
+
+def _beh_story_segment_cap() -> int:
+    """单情景话题内总轮数 = 1 主问 + N 追问。"""
+    return 1 + BEH_STORY_MAX_FOLLOWUPS
+
 
 #面试阶段枚举
 class InterviewPhase(str, Enum):
@@ -67,9 +80,9 @@ class InterviewSession:
     tech_rag_pool: list[str] = field(default_factory=list)
     beh_rag_pool: list[str] = field(default_factory=list)
     tech_rag_asked: int = 0 #已问技术RAG问题数
-    tech_project_round: int = 0 #技术项目深挖轮数
+    tech_project_index: int = 0  # 当前技术深挖项目序号（1..TECH_PROJECT_COUNT；0 表示尚未进入项目深挖）
     beh_rag_asked: int = 0 #已问行为RAG问题数
-    beh_story_round: int = 0 #行为情景故事轮数
+    beh_story_index: int = 0  # 当前行为情景话题序号（1..BEH_STORY_COUNT；0 表示尚未进入情景）
     qa_history: list[QAPair] = field(default_factory=list) #问答历史记录
     created_at: datetime = field(default_factory=datetime.now)
     updated_at: datetime = field(default_factory=datetime.now)
@@ -82,6 +95,10 @@ class InterviewSession:
         if kind in ("behavioral_rag", "behavioral_story"):
             q = strip_leading_greeting(q)
         self.qa_history.append(QAPair(question=q, meta=m))
+        last = self.qa_history[-1]
+        lm = dict(last.meta or {})
+        lm["segments"] = [{"question": q, "answer": "", "async_evaluation": None}]
+        last.meta = lm
         self.updated_at = datetime.now()
         _persist_session(self)
     #更新最后一个问题的答案。
@@ -90,6 +107,128 @@ class InterviewSession:
             self.qa_history[-1].answer = answer
             self.updated_at = datetime.now()
             _persist_session(self)
+
+
+def _ensure_segments(qa: QAPair) -> list[dict[str, Any]]:
+    """保证 meta['segments'] 存在；旧数据从拼接题干/答案迁移。"""
+    meta = dict(qa.meta or {})
+    raw = meta.get("segments")
+    if isinstance(raw, list) and raw:
+        out: list[dict[str, Any]] = []
+        for s in raw:
+            if not isinstance(s, dict):
+                continue
+            out.append(
+                {
+                    "question": str(s.get("question") or ""),
+                    "answer": str(s.get("answer") or ""),
+                    "async_evaluation": s.get("async_evaluation"),
+                }
+            )
+        if out:
+            meta["segments"] = out
+            qa.meta = meta
+            return out
+    q_full = qa.question or ""
+    a_full = qa.answer or ""
+    if "\n\n【追问】" in q_full:
+        q_parts = [p.strip() for p in q_full.split("\n\n【追问】")]
+        a_parts = [p.strip() for p in a_full.split("\n\n【追问回复】")] if a_full else []
+        segs: list[dict[str, Any]] = []
+        for i, qp in enumerate(q_parts):
+            aa = a_parts[i] if i < len(a_parts) else ""
+            ev = qa.async_evaluation if i == len(q_parts) - 1 else None
+            segs.append({"question": qp, "answer": aa, "async_evaluation": ev})
+        meta["segments"] = segs
+        qa.meta = meta
+        return segs
+    segs = [{"question": q_full, "answer": a_full, "async_evaluation": qa.async_evaluation}]
+    meta["segments"] = segs
+    qa.meta = meta
+    return segs
+
+
+def _sync_concat_from_segments(session: InterviewSession) -> None:
+    """根据 segments 回写拼接后的 question/answer 与顶层 async_evaluation（取最后一段有评估的结果）。"""
+    if not session.qa_history:
+        return
+    qa = session.qa_history[-1]
+    meta = dict(qa.meta or {})
+    segs = meta.get("segments")
+    if not isinstance(segs, list) or not segs:
+        return
+    sep_q = "\n\n【追问】"
+    sep_a = "\n\n【追问回复】"
+    qa.question = str(segs[0].get("question") or "")
+    for s in segs[1:]:
+        qa.question = qa.question.rstrip() + sep_q + str(s.get("question") or "")
+    parts_a = [(str(s.get("answer") or "")).strip() for s in segs]
+    qa.answer = parts_a[0] if parts_a else ""
+    for part in parts_a[1:]:
+        if part:
+            qa.answer = (qa.answer or "").rstrip() + sep_a + part
+    ev_last = None
+    for s in reversed(segs):
+        if s.get("async_evaluation") is not None:
+            ev_last = s.get("async_evaluation")
+            break
+    qa.async_evaluation = ev_last
+    qa.meta = meta
+    session.updated_at = datetime.now()
+    _persist_session(session)
+
+
+def _apply_user_answer_to_last_pair(session: InterviewSession, user_answer: str) -> int:
+    """将用户回答写入最后一题对应 segment，并回写拼接字段。返回本次写入的 segment 下标（供异步单题评估）。"""
+    if not session.qa_history:
+        raise ValueError("会话状态异常：无问题记录")
+    qa = session.qa_history[-1]
+    meta = dict(qa.meta or {})
+    segs = _ensure_segments(qa)
+    ua = (user_answer or "").strip()
+    if meta.get("followup_answer_pending"):
+        segs[-1]["answer"] = ua
+        segs[-1]["async_evaluation"] = None
+        meta["followup_answer_pending"] = False
+        idx = len(segs) - 1
+    else:
+        segs[0]["answer"] = ua
+        segs[0]["async_evaluation"] = None
+        idx = 0
+    meta["segments"] = segs
+    qa.meta = meta
+    _sync_concat_from_segments(session)
+    return idx
+
+
+def append_followup_to_last_question(
+    session: InterviewSession,
+    followup_text: str,
+    meta_patch: dict[str, Any] | None = None,
+) -> None:
+    """在同一 QAPair 上追加追问题干（不增加 qa_history 条数），并标记等待追问回答。"""
+    if not session.qa_history:
+        raise ValueError("会话状态异常：无问题记录")
+    qa = session.qa_history[-1]
+    meta = dict(qa.meta or {})
+    if meta_patch:
+        meta.update(meta_patch)
+    fq = normalize_question_text(followup_text)
+    kind = str(meta.get("kind", ""))
+    if kind in ("behavioral_rag", "behavioral_story"):
+        fq = strip_leading_greeting(fq)
+    segs = _ensure_segments(qa)
+    segs.append({"question": fq, "answer": "", "async_evaluation": None})
+    meta["segments"] = segs
+    meta["followup_answer_pending"] = True
+    qa.meta = meta
+    _sync_concat_from_segments(session)
+
+
+def _answered_segments_count(qa: QAPair) -> int:
+    segs = _ensure_segments(qa)
+    return sum(1 for s in segs if str(s.get("answer") or "").strip())
+
 
 #内存存储所有面试会话，使用session_id作为键。 
 _sessions: dict[str, InterviewSession] = {}
@@ -106,9 +245,9 @@ def _serialize_session(session: InterviewSession) -> dict[str, Any]:
         "tech_rag_pool": session.tech_rag_pool,
         "beh_rag_pool": session.beh_rag_pool,
         "tech_rag_asked": session.tech_rag_asked,
-        "tech_project_round": session.tech_project_round,
+        "tech_project_index": session.tech_project_index,
         "beh_rag_asked": session.beh_rag_asked,
-        "beh_story_round": session.beh_story_round,
+        "beh_story_index": session.beh_story_index,
         "qa_history": [
             {
                 "question": qa.question,
@@ -166,9 +305,17 @@ def _deserialize_session(data: dict[str, Any]) -> InterviewSession:
         tech_rag_pool=list(data.get("tech_rag_pool") or []),
         beh_rag_pool=list(data.get("beh_rag_pool") or []),
         tech_rag_asked=int(data.get("tech_rag_asked") or 0),
-        tech_project_round=int(data.get("tech_project_round") or 0),
+        tech_project_index=int(
+            data.get("tech_project_index")
+            if data.get("tech_project_index") is not None
+            else (data.get("tech_project_round") or 0)
+        ),
         beh_rag_asked=int(data.get("beh_rag_asked") or 0),
-        beh_story_round=int(data.get("beh_story_round") or 0),
+        beh_story_index=int(
+            data.get("beh_story_index")
+            if data.get("beh_story_index") is not None
+            else (data.get("beh_story_round") or 0)
+        ),
         qa_history=qa_history,
         created_at=created_at,
         updated_at=updated_at,
@@ -182,8 +329,26 @@ def _persist_session(session: InterviewSession) -> None:
         pass
 
 
+def _current_round_question_text(concat_question: str) -> str:
+    """从拼接题干中取「当前轮」展示用文案：若有【追问】分隔，只保留最后一段（追问轮不重复展示主问）。"""
+    t = (concat_question or "").strip()
+    if "\n\n【追问】" in t:
+        return t.split("\n\n【追问】")[-1].strip()
+    return t
+
+
 def _last_question(session: InterviewSession) -> str:
-    return session.qa_history[-1].question if session.qa_history else ""
+    """返回给客户端的「当前一题」：追问时只显示本轮追问，不重复主问、不带【追问】标记。"""
+    if not session.qa_history:
+        return ""
+    qa = session.qa_history[-1]
+    meta = qa.meta or {}
+    segs = meta.get("segments")
+    if isinstance(segs, list) and segs:
+        last_q = str(segs[-1].get("question") or "").strip()
+        if last_q:
+            return last_q
+    return _current_round_question_text(qa.question or "")
 
 #压缩历史对话
 def _compact_history(session: InterviewSession, max_chars: int = 8000) -> str:
@@ -196,6 +361,72 @@ def _compact_history(session: InterviewSession, max_chars: int = 8000) -> str:
             lines.append(f"A{i}: {a[:2000]}")
     text = "\n".join(lines)
     return text if len(text) <= max_chars else text[-max_chars:]
+
+
+def _first_behavioral_round_after_technical(
+    session: InterviewSession,
+) -> tuple[str | None, bool, str | None, dict[str, Any]]:
+    """技术面试结束：进入行为 RAG 首题（或拼接交接语后的情景首题）。"""
+    session.phase = InterviewPhase.BEH_RAG
+    session.beh_rag_asked = 0
+    session.tech_project_index = 0
+    trans = transition_from_technical(session.jd, session.resume, pressure_mode=session.pressure_mode)
+    trans = strip_leading_greeting(normalize_question_text(trans))
+    if not session.beh_rag_pool:
+        if BEH_STORY_COUNT <= 0:
+            session.phase = InterviewPhase.COMPLETED
+            _persist_session(session)
+            return (
+                None,
+                True,
+                "本场模拟面试已结束，感谢你的参与。你可以查看完整评估报告。",
+                {"phase": InterviewPhase.COMPLETED.value},
+            )
+        session.phase = InterviewPhase.BEH_STORY
+        session.beh_story_index = 1
+        hist = _compact_history(session)
+        q = generate_scenario_question(
+            session.jd,
+            session.resume,
+            hist,
+            story_index=1,
+            within_story_turn=1,
+            pressure_mode=session.pressure_mode,
+        )
+        q = strip_leading_greeting(normalize_question_text(q))
+        combined = f"{trans.rstrip()}{q}".strip()
+        session.add_qa(
+            combined,
+            meta={
+                "phase": InterviewPhase.BEH_STORY.value,
+                "agent": "非技术面试官",
+                "kind": "behavioral_story",
+                "story_index": 1,
+            },
+        )
+        return _last_question(session), False, None, {"phase": session.phase.value}
+    first_b = session.beh_rag_pool[0]
+    q_beh = beh_polish_rag(
+        session.jd,
+        session.resume,
+        first_b,
+        index_one_based=1,
+        pressure_mode=session.pressure_mode,
+    )
+    q_beh = strip_leading_greeting(normalize_question_text(q_beh))
+    combined = f"{trans.rstrip()}{q_beh}".strip()
+    session.add_qa(
+        combined,
+        meta={
+            "phase": InterviewPhase.BEH_RAG.value,
+            "agent": "非技术面试官",
+            "kind": "behavioral_rag",
+            "rag_index": 0,
+        },
+    )
+    session.beh_rag_asked = 1
+    return _last_question(session), False, None, {"phase": session.phase.value}
+
 
 #根据ID获取会话对象
 def get_session(session_id: str) -> InterviewSession | None:
@@ -215,6 +446,7 @@ def get_session(session_id: str) -> InterviewSession | None:
 def _schedule_async_eval(
     session_id: str,
     qa_index: int,
+    segment_index: int | None,
     bg: Callable[..., Any] | None,
 ) -> None:
     if bg is None:
@@ -225,17 +457,37 @@ def _schedule_async_eval(
         if not sess or qa_index < 0 or qa_index >= len(sess.qa_history):
             return
         qa = sess.qa_history[qa_index]
-        meta = qa.meta or {}
+        meta = dict(qa.meta or {})
+        segs = meta.get("segments")
         try:
-            ev = evaluate_single_answer_sync(
-                question=qa.question,
-                answer=qa.answer or "",
-                jd=sess.jd,
-                resume=sess.resume,
-                agent_label=str(meta.get("agent", "")),
-                phase=str(meta.get("phase", "")),
-            )
-            qa.async_evaluation = ev
+            if (
+                isinstance(segs, list)
+                and segment_index is not None
+                and 0 <= segment_index < len(segs)
+            ):
+                seg = segs[segment_index]
+                ev = evaluate_single_answer_sync(
+                    question=str(seg.get("question") or ""),
+                    answer=str(seg.get("answer") or ""),
+                    jd=sess.jd,
+                    resume=sess.resume,
+                    agent_label=str(meta.get("agent", "")),
+                    phase=str(meta.get("phase", "")),
+                )
+                seg["async_evaluation"] = ev
+                meta["segments"] = segs
+                qa.meta = meta
+                qa.async_evaluation = ev
+            else:
+                ev = evaluate_single_answer_sync(
+                    question=qa.question,
+                    answer=qa.answer or "",
+                    jd=sess.jd,
+                    resume=sess.resume,
+                    agent_label=str(meta.get("agent", "")),
+                    phase=str(meta.get("phase", "")),
+                )
+                qa.async_evaluation = ev
         except Exception as e:
             qa.async_evaluation = {"error": str(e), "suggestions": ""}
         sess.updated_at = datetime.now()
@@ -302,8 +554,8 @@ def submit_answer_and_next_question(
         raise ValueError(f"会话不存在: {session_id}")
     if not session.qa_history:
         raise ValueError("会话状态异常：无问题记录")
-    #更新最后一个问题的答案，记录索引用于异步评估。
-    session.update_last_answer(user_answer)
+    # 更新最后一题答案：同一题下的追问回答会接在上一段回答之后，不新增一条 qa_history。
+    seg_idx = _apply_user_answer_to_last_pair(session, user_answer)
     qa_index = len(session.qa_history) - 1
 
     #包装后台任务执行器，调度异步评估。
@@ -316,7 +568,7 @@ def submit_answer_and_next_question(
                 pass
         fn()
 
-    _schedule_async_eval(session_id, qa_index, _bg_wrapper)
+    _schedule_async_eval(session_id, qa_index, seg_idx, _bg_wrapper)
 
     def _response_meta() -> dict[str, Any]:
         """必须与当前 session.phase 一致（本函数内会多次改 phase，勿在开头缓存 phase）。"""
@@ -394,15 +646,18 @@ def submit_answer_and_next_question(
             session.tech_rag_asked += 1
 
             return _last_question(session), False, None, _response_meta()
-        # RAG阶段完成，切换到项目深挖阶段
+        # RAG 阶段完成：进入技术项目深挖，或直接开始行为面试
+        if TECH_PROJECT_COUNT <= 0:
+            return _first_behavioral_round_after_technical(session)
         session.phase = InterviewPhase.TECH_PROJECT
-        session.tech_project_round = 1
+        session.tech_project_index = 1
         hist = _compact_history(session)
         q, tech_fu = generate_project_grilling_question(
             session.jd,
             session.resume,
             hist,
-            round_one_based=session.tech_project_round,
+            project_index=1,
+            within_project_turn=1,
             pressure_mode=session.pressure_mode,
         )
         if not q.strip():
@@ -413,21 +668,53 @@ def submit_answer_and_next_question(
                 "phase": InterviewPhase.TECH_PROJECT.value,
                 "agent": "技术面试官",
                 "kind": "tech_project",
-                "round": session.tech_project_round,
+                "project_index": 1,
                 "is_follow_up": bool(tech_fu),
             },
         )
         return _last_question(session), False, None, _response_meta()
-	#项目深挖阶段：如果未达到轮数要求，生成下一轮追问。
+    # 项目深挖：每项目 1 主问 + 最多 TECH_PROJECT_MAX_FOLLOWUPS 次追问，再换下一项目
     if session.phase == InterviewPhase.TECH_PROJECT:
-        if session.tech_project_round < TECH_PROJECT_ROUNDS:
-            session.tech_project_round += 1
+        last = session.qa_history[-1]
+        meta = last.meta or {}
+        if meta.get("kind") != "tech_project":
+            raise RuntimeError("会话状态异常：项目深挖阶段缺少项目题记录")
+        cap = _tech_project_segment_cap()
+        n_ans = _answered_segments_count(last)
+        if n_ans < cap:
+            wip = n_ans + 1
             hist = _compact_history(session)
             q, tech_fu = generate_project_grilling_question(
                 session.jd,
                 session.resume,
                 hist,
-                round_one_based=session.tech_project_round,
+                project_index=session.tech_project_index,
+                within_project_turn=wip,
+                pressure_mode=session.pressure_mode,
+            )
+            if not q.strip():
+                raise RuntimeError(f"无法生成项目深挖追问。{LLM_NOT_CONFIGURED_HINT}")
+            append_followup_to_last_question(
+                session,
+                q,
+                meta_patch={
+                    "phase": InterviewPhase.TECH_PROJECT.value,
+                    "agent": "技术面试官",
+                    "kind": "tech_project",
+                    "project_index": session.tech_project_index,
+                    "is_follow_up": True,
+                },
+            )
+            return _last_question(session), False, None, _response_meta()
+        if session.tech_project_index < TECH_PROJECT_COUNT:
+            session.tech_project_index += 1
+            hist = _compact_history(session)
+            q, tech_fu = generate_project_grilling_question(
+                session.jd,
+                session.resume,
+                hist,
+                project_index=session.tech_project_index,
+                within_project_turn=1,
                 pressure_mode=session.pressure_mode,
             )
             if not q.strip():
@@ -438,63 +725,12 @@ def submit_answer_and_next_question(
                     "phase": InterviewPhase.TECH_PROJECT.value,
                     "agent": "技术面试官",
                     "kind": "tech_project",
-                    "round": session.tech_project_round,
+                    "project_index": session.tech_project_index,
                     "is_follow_up": bool(tech_fu),
                 },
             )
             return _last_question(session), False, None, _response_meta()
-        # # 技术面试完成，切换到行为面试
-        session.phase = InterviewPhase.BEH_RAG
-        session.beh_rag_asked = 0
-        trans = transition_from_technical(session.jd, session.resume, pressure_mode=session.pressure_mode)
-        trans = strip_leading_greeting(normalize_question_text(trans))
-        if not session.beh_rag_pool:
-			# 无行为RAG题库，直接进入情景故事
-            session.phase = InterviewPhase.BEH_STORY
-            session.beh_story_round = 1
-            hist = _compact_history(session)
-            q = generate_scenario_question(
-                session.jd,
-                session.resume,
-                hist,
-                round_one_based=session.beh_story_round,
-                pressure_mode=session.pressure_mode,
-            )
-            q = strip_leading_greeting(normalize_question_text(q))
-            combined = f"{trans.rstrip()}{q}".strip()
-            session.add_qa(
-                combined,
-                meta={
-                    "phase": InterviewPhase.BEH_STORY.value,
-                    "agent": "非技术面试官",
-                    "kind": "behavioral_story",
-                    "round": session.beh_story_round,
-                },
-            )
-            return _last_question(session), False, None, _response_meta()
-        # 有行为RAG题库，先问RAG问题
-        first_b = session.beh_rag_pool[0]
-        q_beh = beh_polish_rag(
-            session.jd,
-            session.resume,
-            first_b,
-            index_one_based=1,
-            pressure_mode=session.pressure_mode,
-        )
-        q_beh = strip_leading_greeting(normalize_question_text(q_beh))
-        combined = f"{trans.rstrip()}{q_beh}".strip()
-        session.add_qa(
-            combined,
-            meta={
-                "phase": InterviewPhase.BEH_RAG.value,
-                "agent": "非技术面试官",
-                "kind": "behavioral_rag",
-                "rag_index": 0,
-            },
-        )
-        session.beh_rag_asked = 1
-
-        return _last_question(session), False, None, _response_meta()
+        return _first_behavioral_round_after_technical(session)
     #行为RAG阶段：如果未达到数量要求，从池中取下一个问题。
     if session.phase == InterviewPhase.BEH_RAG:
         if session.beh_rag_asked < BEH_RAG_COUNT and session.beh_rag_asked < len(session.beh_rag_pool):
@@ -519,15 +755,21 @@ def submit_answer_and_next_question(
             session.beh_rag_asked += 1
 
             return _last_question(session), False, None, _response_meta()
-		## RAG完成，切换到情景故事
+        ## 行为 RAG 完成：进入情景深挖（或结束面试）
+        if BEH_STORY_COUNT <= 0:
+            session.phase = InterviewPhase.COMPLETED
+            end_msg = "本场模拟面试已结束，感谢你的参与。你可以查看完整评估报告。"
+            _persist_session(session)
+            return None, True, end_msg, _response_meta()
         session.phase = InterviewPhase.BEH_STORY
-        session.beh_story_round = 1
+        session.beh_story_index = 1
         hist = _compact_history(session)
         q = generate_scenario_question(
             session.jd,
             session.resume,
             hist,
-            round_one_based=session.beh_story_round,
+            story_index=1,
+            within_story_turn=1,
             pressure_mode=session.pressure_mode,
         )
         if not q.strip():
@@ -538,20 +780,51 @@ def submit_answer_and_next_question(
                 "phase": InterviewPhase.BEH_STORY.value,
                 "agent": "非技术面试官",
                 "kind": "behavioral_story",
-                "round": session.beh_story_round,
+                "story_index": 1,
             },
         )
         return _last_question(session), False, None, _response_meta()
-	#情景故事阶段：如果未达到轮数要求，生成下一轮追问。
+    # 情景故事：每话题 1 主问 + 最多 BEH_STORY_MAX_FOLLOWUPS 次追问，再换下一话题
     if session.phase == InterviewPhase.BEH_STORY:
-        if session.beh_story_round < BEH_STORY_ROUNDS:
-            session.beh_story_round += 1
+        last = session.qa_history[-1]
+        meta = last.meta or {}
+        if meta.get("kind") != "behavioral_story":
+            raise RuntimeError("会话状态异常：情景阶段缺少情景题记录")
+        cap = _beh_story_segment_cap()
+        n_ans = _answered_segments_count(last)
+        if n_ans < cap:
+            wip = n_ans + 1
             hist = _compact_history(session)
             q = generate_scenario_question(
                 session.jd,
                 session.resume,
                 hist,
-                round_one_based=session.beh_story_round,
+                story_index=session.beh_story_index,
+                within_story_turn=wip,
+                pressure_mode=session.pressure_mode,
+            )
+            if not q.strip():
+                raise RuntimeError(f"无法生成情景追问。{LLM_NOT_CONFIGURED_HINT}")
+            append_followup_to_last_question(
+                session,
+                q,
+                meta_patch={
+                    "phase": InterviewPhase.BEH_STORY.value,
+                    "agent": "非技术面试官",
+                    "kind": "behavioral_story",
+                    "story_index": session.beh_story_index,
+                },
+            )
+            return _last_question(session), False, None, _response_meta()
+        if session.beh_story_index < BEH_STORY_COUNT:
+            session.beh_story_index += 1
+            hist = _compact_history(session)
+            q = generate_scenario_question(
+                session.jd,
+                session.resume,
+                hist,
+                story_index=session.beh_story_index,
+                within_story_turn=1,
                 pressure_mode=session.pressure_mode,
             )
             if not q.strip():
@@ -562,7 +835,7 @@ def submit_answer_and_next_question(
                     "phase": InterviewPhase.BEH_STORY.value,
                     "agent": "非技术面试官",
                     "kind": "behavioral_story",
-                    "round": session.beh_story_round,
+                    "story_index": session.beh_story_index,
                 },
             )
             return _last_question(session), False, None, _response_meta()
@@ -611,7 +884,15 @@ async def wait_for_pending_evaluations(session_id: str, timeout: float = 60.0) -
             return
         pending = False
         for qa in s.qa_history:
-            if qa.answer and qa.async_evaluation is None:
+            segs = (qa.meta or {}).get("segments")
+            if isinstance(segs, list) and segs:
+                for seg in segs:
+                    if (seg.get("answer") or "").strip() and seg.get("async_evaluation") is None:
+                        pending = True
+                        break
+                if pending:
+                    break
+            elif qa.answer and qa.async_evaluation is None:
                 pending = True
                 break
         if not pending:

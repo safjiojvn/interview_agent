@@ -85,7 +85,8 @@ def generate_scenario_question(
     resume: str | dict[str, Any],
     history_text: str,
     *,
-    round_one_based: int,
+    story_index: int,
+    within_story_turn: int,
     pressure_mode: str = "normal",
 ) -> str:
     mode = _normalize_pressure_mode(pressure_mode)
@@ -97,7 +98,8 @@ def generate_scenario_question(
         jd=jd,
         resume_text=resume_text,
         history_text=history_text,
-        round_one_based=round_one_based,
+        story_index=story_index,
+        within_story_turn=within_story_turn,
     )
     r = agent.run(prompt)
     out = (r.content or "").strip() if r and r.content else ""
