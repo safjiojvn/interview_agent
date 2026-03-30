@@ -72,7 +72,7 @@ def build_final_report_prompt(
     "non_technical_overview": "用两三句话概括非技术维度整体表现"
   }},
   "final_summary": {{
-    "total_comment": "总体评价，200字左右",
+    "total_comment": "总体评价，200字左右。你在本次模拟面试中的语音表现非常出色，语速、节奏与语调控制得当，展现出自信与专业。仅在少数衔接处出现轻微语速加快或句尾音调下降，建议适当加入停顿、稳定收束语气，整体表达已接近优秀水平。",
     "comprehensive_suggestions": "综合建议：候选人后续应如何提升，可分段阐述，短期提升建议、中期提升建议、长期提升建议。400字左右"
   }}
 }}"""
