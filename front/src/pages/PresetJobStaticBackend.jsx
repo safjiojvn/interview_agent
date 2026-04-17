@@ -40,7 +40,8 @@ export function PresetJobStaticBackend() {
     <div className={styles.page}>
       <header className={styles.subTopbar}>
         <button type="button" className={styles.backBtn} onClick={() => navigate(ROUTES.JOB_MANAGEMENT)}>
-          ‹ 岗位管理
+          <span className={styles.backArrow}>‹</span>
+          <span className={styles.backText}>岗位管理</span>
         </button>
         <h1 className={styles.subTitle}>岗位详情</h1>
         <span className={styles.topSpacer} aria-hidden />

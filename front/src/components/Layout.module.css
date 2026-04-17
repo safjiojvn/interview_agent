@@ -4,6 +4,7 @@
   display: flex;
   flex-direction: column;
   background: #faf9f5;
+  padding-top: env(safe-area-inset-top);
 }
 
 /* 有底部 Tab：为固定底栏留出空间 */
@@ -23,6 +24,6 @@
 }
 
 .spacer {
-  height: 76px;
+  height: 92px;
   flex-shrink: 0;
 }

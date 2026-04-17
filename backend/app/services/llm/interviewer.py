@@ -96,7 +96,7 @@ def _init_agent() -> Agent | None:
     )
     base_url = os.getenv("DEEPSEEK_BASE_URL", "").strip() or None
     try:
-        model_kw = {"id": "deepseek-chat", "api_key": api_key}
+        model_kw = {"id": "deepseek-chat", "api_key": api_key, "timeout": 10}
         if base_url:
             model_kw["base_url"] = base_url
         model = DeepSeek(**model_kw)

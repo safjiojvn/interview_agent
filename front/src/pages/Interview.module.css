@@ -16,6 +16,7 @@
   max-width: 480px;
   margin: 0 auto;
   box-sizing: border-box;
+  padding-top: calc(12px + env(safe-area-inset-top));
 }
 
 .shellVideo {

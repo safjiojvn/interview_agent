@@ -52,7 +52,8 @@ export function JobManagement() {
     <div className={styles.page}>
       <header className={styles.subTopbar}>
         <button type="button" className={styles.backBtn} onClick={() => navigate(ROUTES.MY)}>
-          ‹ 返回
+          <span className={styles.backArrow}>‹</span>
+          <span className={styles.backText}>返回</span>
         </button>
         <h1 className={styles.subTitle}>岗位管理</h1>
         <button type="button" className={styles.addBtn} onClick={handleAdd} aria-label="添加岗位">

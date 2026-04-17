@@ -52,7 +52,7 @@ def _init_evaluator_agent() -> Agent | None:
         return None
 
     try:
-        model = DeepSeek(id="deepseek-chat", api_key=api_key)
+        model = DeepSeek(id="deepseek-chat", api_key=api_key, timeout=10)
         _evaluator_agent = Agent(
             name="Evaluator",
             model=model,

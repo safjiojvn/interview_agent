@@ -20,6 +20,11 @@ export default defineConfig({
         target: 'http://localhost:8080',
         changeOrigin: true,
       },
+      // 浏览器开发时 ASR 也需要代理（端口 8001）
+      '/asr': {
+        target: 'http://localhost:8001',
+        changeOrigin: true,
+      },
     },
   },
 })

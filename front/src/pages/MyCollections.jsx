@@ -14,7 +14,8 @@ export function MyCollections() {
     <div className={styles.page}>
       <header className={styles.subTopbar}>
         <button type="button" className={styles.backBtn} onClick={() => navigate(ROUTES.MY)}>
-          ‹ 返回
+          <span className={styles.backArrow}>‹</span>
+          <span className={styles.backText}>返回</span>
         </button>
         <h1 className={styles.subTitle}>我的收藏</h1>
         <span className={styles.topSpacer} aria-hidden />

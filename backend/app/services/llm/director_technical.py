@@ -52,7 +52,7 @@ def _init_director_tech_agent() -> Agent | None:
         "输出中文策略建议，条理清晰，避免写出完整题目原文。"
     )
     try:
-        model = DeepSeek(id="deepseek-chat", api_key=api_key)
+        model = DeepSeek(id="deepseek-chat", api_key=api_key, timeout=10)
         _director_tech_agent = Agent(
             name="DirectorAgent1_Technical",
             model=model,

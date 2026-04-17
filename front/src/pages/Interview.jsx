@@ -12,7 +12,7 @@ import imgNormal from '../assets/normal.png';
 import imgStress from '../assets/stress.png';
 import styles from './Interview.module.css';
 
-const MAX_QUESTIONS = 9;
+const MAX_QUESTIONS = 11;
 const PLACEHOLDER_JD = '后端开发工程师，要求 Python 和分布式系统经验';
 const PLACEHOLDER_RESUME = '';
 const READ_ANSWER_DELAY_MS = 5000;

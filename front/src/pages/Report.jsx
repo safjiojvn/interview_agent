@@ -453,7 +453,7 @@ export function Report() {
                   </div>
                   <div className={styles.scoreMetaItem}>
                     <div className={styles.scoreMetaLabel}>题目数量</div>
-                    <div className={styles.scoreMetaVal}>{9} 题</div>
+                    <div className={styles.scoreMetaVal}>{11} 题</div>
                   </div>
                 </div>
               </div>

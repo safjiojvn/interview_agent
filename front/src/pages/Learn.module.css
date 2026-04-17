@@ -11,6 +11,7 @@
   background: #faf9f5;
   font-family: -apple-system, 'PingFang SC', 'Segoe UI', system-ui, sans-serif;
   font-size: 16px;
+  padding-top: calc(12px + env(safe-area-inset-top));
 }
 
 .pageBody {

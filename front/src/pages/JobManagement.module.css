@@ -23,19 +23,42 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 14px 0 10px;
+  padding: max(16px, calc(16px + env(safe-area-inset-top))) 0 14px;
   flex-shrink: 0;
+  position: relative;
 }
 
 .backBtn {
+  width: 72px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
   font-size: 15px;
   color: #555;
   cursor: pointer;
-  padding: 4px 0;
+  padding: 6px 4px;
   background: none;
   border: none;
   font-family: inherit;
   flex-shrink: 0;
+  border-radius: 8px;
+  transition: background 0.15s;
+}
+
+.backBtn:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.backArrow {
+  font-size: 20px;
+  font-weight: 300;
+  line-height: 1;
+  color: #1a1a1a;
+}
+
+.backText {
+  color: #1a1a1a;
+  font-weight: 500;
 }
 
 .subTitle {
@@ -43,9 +66,10 @@
   font-weight: 700;
   color: var(--jm-text);
   margin: 0;
-  flex: 1;
-  text-align: center;
-  min-width: 0;
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
 }
 
 .addBtn {
@@ -214,6 +238,14 @@
     color: #a8a29e;
   }
 
+  .backArrow {
+    color: #f0ebe4;
+  }
+
+  .backText {
+    color: #f0ebe4;
+  }
+
   .posStatus {
     background: #353230;
     color: #78736e;
@@ -231,6 +263,7 @@
   .addMore {
     border-color: #454240;
     color: #78736e;
+    background: #252320;
   }
 
   .deleteBtn {

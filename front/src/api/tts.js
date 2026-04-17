@@ -12,6 +12,18 @@
  * 降级策略：后端接口失败 → 浏览器内置 speechSynthesis
  */
 
+import { Capacitor } from '@capacitor/core';
+import { API_BASE_URL } from '../config';
+
+/**
+ * TTS 请求的基础 URL：
+ *   - 浏览器（platform='web'）：用相对路径，走 Vite proxy 转发到 localhost:8080
+ *   - APK（platform='android'/'ios'）：用完整 URL 直连后端，因为 APK 没有 Vite proxy
+ */
+function getTtsBaseUrl() {
+  return Capacitor.getPlatform() === 'web' ? '' : API_BASE_URL;
+}
+
 /**
  * 清除浏览器内置 speechSynthesis（防止旧语音"抢播"）
  */
@@ -32,7 +44,7 @@ export async function generateTTS(text, pressureMode = 'normal') {
 
   try {
     console.log(`[TTS] pressure=${pressureMode}, 请求后端 TTS...`);
-    const resp = await fetch(`/api/tts/?text=${encodeURIComponent(text)}&mode=${pressureMode}`, {
+    const resp = await fetch(`${getTtsBaseUrl()}/api/tts/?text=${encodeURIComponent(text)}&mode=${pressureMode}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
     });

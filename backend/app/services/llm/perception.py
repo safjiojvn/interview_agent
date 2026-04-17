@@ -49,7 +49,7 @@ def _init_perception_agent() -> Agent | None:
     )
 
     try:
-        model = DeepSeek(id="deepseek-chat", api_key=api_key)
+        model = DeepSeek(id="deepseek-chat", api_key=api_key, timeout=10)
         _perception_agent = Agent(
             name="PerceptionAgent",
             model=model,

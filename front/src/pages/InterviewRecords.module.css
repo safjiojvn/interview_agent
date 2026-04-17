@@ -14,7 +14,7 @@
   min-height: 100vh;
   box-sizing: border-box;
   background: #faf9f5;
-  padding: 0 var(--gutter) calc(24px + env(safe-area-inset-bottom, 0px));
+  padding: calc(12px + env(safe-area-inset-top)) var(--gutter) calc(24px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   font-family: -apple-system, 'PingFang SC', 'Segoe UI', system-ui, sans-serif;
@@ -25,19 +25,42 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 14px 0 10px;
+  padding: max(16px, calc(16px + env(safe-area-inset-top))) 0 14px;
   flex-shrink: 0;
 }
 
 .backBtn {
+  width: 72px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
   font-size: 15px;
   color: #555;
   cursor: pointer;
-  padding: 4px 0;
+  padding: 6px 4px;
   background: none;
   border: none;
   font-family: inherit;
   flex-shrink: 0;
+  border-radius: 8px;
+  transition: background 0.15s;
+}
+
+.backBtn:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.backArrow {
+  font-size: 20px;
+  font-weight: 300;
+  line-height: 1;
+  color: #1a1a1a;
+}
+
+.backText {
+  color: #1a1a1a;
+  font-weight: 500;
+  font-size: 15px;
 }
 
 .subTitle {
@@ -177,6 +200,14 @@
 
   .backBtn {
     color: #a8a29e;
+  }
+
+  .backArrow {
+    color: #f0ebe4;
+  }
+
+  .backText {
+    color: #f0ebe4;
   }
 
   .searchIcon {

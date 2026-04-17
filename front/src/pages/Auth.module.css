@@ -1,6 +1,6 @@
 .page {
   min-height: 100vh;
-  padding: 24px 20px 32px;
+  padding: max(24px, calc(24px + env(safe-area-inset-top))) 20px 32px;
   max-width: 400px;
   margin: 0 auto;
 }
