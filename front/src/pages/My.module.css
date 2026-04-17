@@ -1,0 +1,438 @@
+/* 仅「我的」页：米色稿面风格；其它 Tab 仍为应用默认主题 */
+.page {
+  --mine-surface: #f5f3ef;
+  --mine-card: #fff;
+  --mine-text: #1a1a1a;
+  --mine-muted: #bbb;
+  --mine-border: #f5f2ee;
+  --mine-bar: #f0ede8;
+
+  min-height: 100%;
+  background: #faf9f5;
+  padding: max(16px, calc(16px + env(safe-area-inset-top))) 18px 100px;
+  max-width: 480px;
+  margin: 0 auto;
+  box-sizing: border-box;
+  font-family: -apple-system, 'PingFang SC', 'Segoe UI', system-ui, sans-serif;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+/* ── 顶部资料区 ── */
+.profileBanner {
+  background: #1a1a1a;
+  border-radius: 24px;
+  padding: 22px 22px 24px;
+  position: relative;
+  overflow: hidden;
+  margin-bottom: 14px;
+}
+
+.profileBanner::before {
+  content: '';
+  position: absolute;
+  top: -40px;
+  right: -40px;
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.05);
+  pointer-events: none;
+}
+
+.profileTop {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 22px;
+  position: relative;
+  z-index: 1;
+}
+
+.avatar {
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  background: linear-gradient(165deg, #fffdf9 0%, #f5ebe3 45%, #e8dfd4 100%);
+  border: 2px solid rgba(255, 255, 255, 0.55);
+  box-shadow:
+    0 2px 14px rgba(0, 0, 0, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.avatarLetter {
+  font-size: 24px;
+  font-weight: 700;
+  color: #1f1c19;
+  line-height: 1;
+  user-select: none;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.profileName {
+  font-size: 20px;
+  font-weight: 700;
+  color: #fff;
+  margin-bottom: 7px;
+}
+
+.profileTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.profileTag {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
+  background: rgba(255, 255, 255, 0.08);
+  padding: 3px 10px;
+  border-radius: 20px;
+}
+
+.bannerStats {
+  display: flex;
+  position: relative;
+  z-index: 1;
+}
+
+.bstat {
+  flex: 1;
+  text-align: center;
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+  min-width: 0;
+}
+
+.bstat:last-child {
+  border-right: none;
+}
+
+.bstatNum {
+  font-size: 22px;
+  font-weight: 700;
+  color: #fff;
+  margin-bottom: 4px;
+  line-height: 1.1;
+}
+
+.bstatLabel {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.4);
+}
+
+/* ── 今日目标 ── */
+.goalCard {
+  background: var(--mine-card);
+  border-radius: 20px;
+  padding: 16px 18px;
+  margin-bottom: 14px;
+}
+
+.goalHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.goalTitle {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--mine-text);
+}
+
+.goalBadge {
+  font-size: 10px;
+  font-weight: 600;
+  color: #fff;
+  background: #1a1a1a;
+  padding: 3px 10px;
+  border-radius: 20px;
+}
+
+.goalRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.goalRow:last-child {
+  margin-bottom: 0;
+}
+
+.goalRowLabel {
+  font-size: 12px;
+  color: #aaa;
+  width: 56px;
+  flex-shrink: 0;
+}
+
+.goalBarWrap {
+  flex: 1;
+  height: 5px;
+  background: var(--mine-bar);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.goalBar {
+  height: 100%;
+  background: #1a1a1a;
+  border-radius: 3px;
+  transition: width 0.25s ease;
+}
+
+.goalPct {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--mine-text);
+  min-width: 72px;
+  text-align: right;
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 功能菜单 ── */
+.menuCard {
+  background: var(--mine-card);
+  border-radius: 20px;
+  overflow: hidden;
+  margin-bottom: 14px;
+}
+
+.menuItem {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 15px 18px;
+  border: none;
+  border-bottom: 1px solid var(--mine-border);
+  background: var(--mine-card);
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+}
+
+.menuItem:last-child {
+  border-bottom: none;
+}
+
+.menuIcon {
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  background: var(--mine-surface);
+  color: var(--mine-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.menuIconDark {
+  background: #1a1a1a;
+  color: #fff;
+}
+
+.menuText {
+  flex: 1;
+  min-width: 0;
+}
+
+.menuTitle {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--mine-text);
+  margin-bottom: 3px;
+}
+
+.menuDesc {
+  font-size: 13px;
+  color: var(--mine-muted);
+}
+
+.menuRight {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.menuCount {
+  font-size: 11px;
+  font-weight: 600;
+  color: #888;
+  background: var(--mine-bar);
+  padding: 2px 9px;
+  border-radius: 10px;
+}
+
+.menuArrow {
+  font-size: 18px;
+  color: #ccc;
+  line-height: 1;
+}
+
+.menuNew {
+  font-size: 9px;
+  font-weight: 700;
+  color: #fff;
+  background: #1a1a1a;
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+
+/* ── 设置 ── */
+.settingsCard {
+  background: var(--mine-card);
+  border-radius: 20px;
+  overflow: hidden;
+  margin-bottom: 14px;
+}
+
+.settingItem {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 15px 18px;
+  border: none;
+  border-bottom: 1px solid var(--mine-border);
+  background: var(--mine-card);
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+}
+
+.settingItem:last-child {
+  border-bottom: none;
+}
+
+.settingLeft {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.settingLabel {
+  font-size: 14px;
+  color: #444;
+}
+
+.settingValueRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.settingValue {
+  font-size: 13px;
+  color: var(--mine-muted);
+}
+
+.settingChevron {
+  font-size: 18px;
+  color: #ccc;
+  line-height: 1;
+}
+
+.toggle {
+  width: 40px;
+  height: 22px;
+  background: #d0ccc6;
+  border-radius: 11px;
+  position: relative;
+  flex-shrink: 0;
+  transition: background 0.2s;
+}
+
+.toggle::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  background: #fff;
+  border-radius: 50%;
+  transition: transform 0.2s;
+}
+
+.toggleOn {
+  background: #1a1a1a;
+}
+
+.toggleOn::after {
+  transform: translateX(18px);
+}
+
+.logoutBtn {
+  width: 100%;
+  background: var(--mine-card);
+  color: #aaa;
+  border: none;
+  border-radius: 16px;
+  padding: 15px;
+  font-size: 14px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.logoutBtn:active {
+  opacity: 0.92;
+}
+
+@media (prefers-color-scheme: dark) {
+  .page {
+    background: #1c1a18;
+    --mine-surface: #2a2826;
+    --mine-card: #252320;
+    --mine-text: #f0ebe4;
+    --mine-muted: #8a8580;
+    --mine-border: #353230;
+    --mine-bar: #353230;
+  }
+
+  .menuIcon {
+    color: var(--mine-text);
+  }
+
+  .menuTitle {
+    color: var(--mine-text);
+  }
+
+  .goalPct {
+    color: var(--mine-text);
+  }
+
+  .settingLabel {
+    color: #c4bfb8;
+  }
+
+  .logoutBtn {
+    color: #777;
+  }
+
+  .avatar {
+    background: linear-gradient(165deg, #faf5ef 0%, #ebe3d9 50%, #dfd5ca 100%);
+    border-color: rgba(255, 255, 255, 0.4);
+    box-shadow:
+      0 2px 16px rgba(0, 0, 0, 0.28),
+      inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  }
+
+  .avatarLetter {
+    color: #1a1816;
+  }
+}

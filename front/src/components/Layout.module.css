@@ -1,0 +1,29 @@
+.root {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: #faf9f5;
+  padding-top: env(safe-area-inset-top);
+}
+
+/* 有底部 Tab：为固定底栏留出空间 */
+.main {
+  flex: 1;
+  min-height: 0;
+  padding-bottom: 76px;
+}
+
+/* 无底部 Tab（岗位管理、编辑岗位等）：子页面可铺满高度（米色底等） */
+.mainStack {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.spacer {
+  height: 92px;
+  flex-shrink: 0;
+}

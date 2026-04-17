@@ -1,0 +1,769 @@
+.page {
+  padding: max(20px, calc(20px + env(safe-area-inset-top))) 20px 100px;
+  padding-top: max(20px, calc(20px + env(safe-area-inset-top)));
+  background: #FAF9F5;
+  min-height: 100%;
+  min-height: 100dvh;
+  box-sizing: border-box;
+}
+
+@media (max-width: 400px) {
+  .page {
+    padding: 16px 14px 90px;
+  }
+}
+
+@media (min-width: 768px) {
+  .page {
+    padding: 32px 48px 120px;
+    max-width: 600px;
+    margin: 0 auto;
+  }
+}
+
+.section {
+  margin-bottom: 20px;
+}
+
+.sectionTitle {
+  font-size: 12px;
+  color: #6b6560;
+  margin: 0 0 8px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+
+/* ── 顶栏 ─────────────────────────────── */
+.hero {
+  margin:8px 10px 18px;
+}
+
+.heroTitle {
+  margin: 0 0 6px;
+  font-size: 22px;
+  font-weight: 550;
+  letter-spacing: 0em;
+  color: #1f1f1f;
+}
+
+.heroSub {
+  margin: -5px;
+  font-size: 16px;
+  color: #7a756d;
+}
+
+/* ── 模式选择 ─────────────────────────────── */
+.modeRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.modeCard,
+.modeActive {
+  padding: 14px 14px 16px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  background: #f5f2ee;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.modeCard {
+  color: #2b2824;
+}
+
+.modeActive {
+  border-color: #1a1a1a;
+  background: #fff;
+  box-shadow: none;
+  color: #1a1a1a;
+}
+
+.modeIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.modeActive .modeIcon {
+  background: #1a1a1a;
+  color: #fff;
+}
+
+.modeCard .modeIcon {
+  background: #f3f2f2;
+  color: #201f1e;
+}
+
+.modeTitle {
+  display: block;
+  font-size: 15px;
+  font-weight: 550;
+  color: inherit;
+  margin-bottom: 3px;
+}
+/* ── 岗位选择 ─────────────────────────────── */
+.jobDropdown {
+  position: relative;
+}
+
+.jobSelector {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  border: none;
+  border-radius: 14px;
+  background: #fff;
+  cursor: pointer;
+  transition: box-shadow 0.15s;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.04);
+  height: 30px;
+}
+
+.jobSelector:hover {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+.jobName {
+  font-size: 15px;
+  color: #1a1a1a;
+  font-weight: 550;
+  letter-spacing: 0.03em;
+}
+
+.jobChevron {
+  font-size: 28px;
+  font-weight: 320;
+  color: #c4bfb8;
+  line-height: 1;
+  flex-shrink: 0;;
+}
+
+.arrow {
+  font-size: 10px;
+  color: var(--text);
+  flex-shrink: 0;
+}
+
+/* 下拉菜单：可滚动 */
+.dropdownMenu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  z-index: 100;
+  overflow-y: auto;
+  max-height: 55vh;
+}
+
+.dropdownItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  transition: background 0.1s;
+  gap: 8px;
+}
+
+.dropdownItem:last-of-type {
+  border-bottom: none;
+}
+
+.dropdownItem:hover {
+  background: var(--code-bg);
+}
+
+.dropdownItemActive {
+  background: #f7f7f7;
+}
+
+
+.dropdownItemInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.dropdownItemName {
+  font-size: 15px;
+  color: var(--text-h);
+}
+
+.resumeInfo {
+  font-size: 14px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dropdownItemRight {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.resumeBtn {
+  padding: 4px 10px;
+  font-size: 14px;
+  border-radius: 6px;
+  background: transparent;
+  color: #000000;
+  border: 1px solid #777777;
+  cursor: pointer;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+
+.resumeBtn:hover {
+  background: #dfdfdf;
+}
+
+.resumeBtnFilled {
+  padding: 4px 10px;
+  font-size: 14px;
+  border-radius: 6px;
+  background:#1f1f1f;
+  color: #fff;
+  border: 1px solid #777777;
+  cursor: pointer;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+
+.resumeBtnFilled:hover {
+  opacity: 0.85;
+}
+
+.uploadingText {
+  font-size: 12px;
+  color: #1f1f1f;
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+
+.dropdownHiddenInput {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+.editBtn {
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: #3f3f3f;
+  cursor: pointer;
+  border-radius: 6px;
+  transition: all 0.15s;
+  padding: 0;
+}
+
+.editBtn:hover {
+  background: var(--code-bg);
+  color: var(--text-h);
+}
+
+.addJobBtn {
+  display: block;
+  width: 100%;
+  padding: 12px 14px;
+  border: none;
+  border-top: 1px solid #e7e7e7;
+  background: transparent;
+  color: #1f1f1f;
+  font-size: 15px;
+  font-weight: 550; 
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.1s;
+}
+
+.addJobBtn:hover {
+  background: var(--code-bg);
+}
+
+
+.segmentTrack {
+  display: flex;
+  gap: 6px;
+  padding: 5px;
+  border-radius: 14px;
+  background: #f5f2ee;
+}
+
+.segmentBtn,
+.segmentBtnActive {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 10px;
+  border: none;
+  border-radius: 11px;
+  font-size: 15px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s, box-shadow 0.15s, color 0.15s;
+}
+
+.segmentBtn {
+  background: transparent;
+  color: #6b6560;
+}
+
+.segmentBtnActive {
+  background: #fff;
+  color: #111;
+  font-weight: 550;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+/* ── 面试官 + 压力面板 ─────────────────────────────── */
+.pressurePanel {
+  background: #fff;
+  border-radius: 16px;
+  padding: 16px 14px 18px;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.04);
+}
+
+.avatarRow {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.avatarCard,
+.avatarCardActive {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 4px 10px;
+  border: 1.5px solid transparent;
+  border-radius: 12px;
+  background: #f7f6f4;
+  cursor: pointer;
+  text-align: center;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.avatarCardActive {
+  border-color: #1a1a1a;
+  background: #fff;
+}
+
+.avatarImgWrap {
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  max-height: 112px;
+  border-radius: 10px;
+  overflow: hidden;
+  margin-bottom: 8px;
+  background: #e8e6e1;
+}
+
+.avatarImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  display: block;
+}
+
+.avatarSub {
+  font-size: 13px;
+  line-height: 1.25;
+  color: #8a8580;
+  padding: 0 2px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.sliderBlock {
+  padding: 0 2px;
+}
+
+.pressureSlider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.pressureSlider:focus {
+  outline: none;
+}
+
+.pressureSlider::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(
+    90deg,
+    #D97757 0%,
+    #D97757 var(--fill, 50%),
+    #a0a0a0 var(--fill, 50%),
+    #a0a0a0 100%
+  );
+}
+
+.pressureSlider::-moz-range-track {
+  height: 8px;
+  border-radius: 4px;
+  background: #D97757;
+}
+
+.pressureSlider::-moz-range-progress {
+  height: 8px;
+  border-radius: 4px;
+  background: #D97757;
+}
+
+.pressureSlider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  margin-top: -7px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid #c4c4c4;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.pressureSlider::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid #c4c4c4;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+/* ── CTA ──────────────────────────────────── */
+.cta {
+  margin-top: 8px;
+}
+
+.startBtn {
+  width: 100%;
+  padding: 16px 20px;
+  border: 1px solid #d1cdc4;
+  border-radius: 14px;
+  background: #1f1f1f;
+  font-size: 16px;
+  font-weight: 550;
+  letter-spacing: 0.15em;
+  color: #ffffff;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+
+.startBtn:hover {
+  background: #fafaf8;
+  border-color: #c4bfb8;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+}
+
+.startBtn:active {
+  transform: scale(0.99);
+}
+
+/* ── 底部编辑弹窗（全屏宽度） ─────────────── */
+.sheetOverlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+  z-index: 200;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  animation: fadeIn 0.15s ease;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.sheet {
+  width: 100%;
+  height: 70vh;
+  background: var(--bg);
+  border-radius: 16px 16px 0 0;
+  display: flex;
+  flex-direction: column;
+  animation: slideUp 0.2s ease;
+  overflow: hidden;
+}
+
+@keyframes slideUp {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
+.sheetHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.sheetCancel {
+  border: none;
+  background: none;
+  font-size: 15px;
+  color: var(--text);
+  cursor: pointer;
+  padding: 4px 8px;
+}
+
+.sheetTitle {
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--text-h);
+}
+
+.sheetSave {
+  border: none;
+  background: none;
+  font-size: 15px;
+  font-weight: 500;
+  color: #D97757;
+  cursor: pointer;
+  padding: 4px 8px;
+}
+
+.sheetSave:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.sheetBody {
+  padding: 20px 20px 40px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.sheetField {
+  margin-bottom: 8px;
+}
+
+.sheetLabel {
+  display: block;
+  font-size: 15px;
+  color: var(--text);
+  margin-bottom: 6px;
+  font-weight: 400;
+}
+
+.sheetResumeInfo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  color: #D97757;
+  font-size: 15px;
+}
+
+.sheetFileName {
+  word-break: break-all;
+}
+
+.sheetUpload,
+.sheetUploadFilled {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 80px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  cursor: pointer;
+  gap: 6px;
+  transition: border-color 0.15s;
+}
+
+.sheetUpload:hover {
+  border-color: var(--accent);
+}
+
+.sheetUploadFilled {
+  border-style: solid;
+  border-color: var(--accent-border);
+}
+
+.sheetUploadText {
+  font-size: 15px;
+  color: var(--text);
+}
+
+.sheetHint {
+  font-size: 15px;
+  color: var(--text);
+  margin: 6px 0 0;
+}
+
+.hidden {
+  position: absolute;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.deleteBtn {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  padding: 10px;
+  border: none;
+  background: #1f1f1f;
+  font-size: 14px;
+  color: #ffffff;
+  cursor: pointer;
+  text-align: center;
+  border-radius: 8px;
+  transition: background 0.15s;
+}
+
+.deleteBtn:hover {
+  background: rgba(192, 57, 43, 0.06);
+}
+
+/* ── 简历上传遮罩 ── */
+.uploadOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(0, 0, 0, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.uploadModal {
+  background: #fff;
+  border-radius: 18px;
+  padding: 32px 28px 28px;
+  width: 100%;
+  max-width: 320px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.12);
+  animation: slideUp 0.25s ease-out;
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.uploadIcon {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: #f5f2ee;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+
+.uploadTitle {
+  font-size: 18px;
+  font-weight: 550;
+  color: #1a1a1a;
+  margin: 0;
+}
+
+.uploadSub {
+  font-size: 14px;
+  color: #7a756d;
+  text-align: center;
+  margin: 0;
+}
+
+.uploadProgress {
+  margin-top: 8px;
+  width: 100%;
+}
+
+/* ── 响应式：中等以上屏幕 ─────────────────── */
+@media (min-width: 600px) {
+  .modeRow {
+    max-width: 420px;
+  }
+
+  .avatarRow {
+    grid-template-columns: repeat(3, 160px);
+    justify-content: center;
+  }
+
+  .avatarCard,
+  .avatarCardActive {
+    padding: 10px 8px 14px;
+  }
+
+  .avatarImgWrap {
+    max-height: 180px;
+  }
+
+  .segmentTrack {
+    max-width: 380px;
+  }
+
+  .langTrack {
+    max-width: 280px;
+  }
+}
+
+/* ── 响应式：大屏居中，限制最大宽度 ───────── */
+@media (min-width: 768px) {
+  .page {
+    padding: 36px 56px 120px;
+    max-width: 560px;
+    margin: 0 auto;
+  }
+}
+

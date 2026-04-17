@@ -1,0 +1,113 @@
+.wrap {
+  width: 100%;
+  padding: 16px 16px 14px;
+  background: #f5f2ee;
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-family: var(--sans);
+}
+
+/* ── 顶部文字行 ── */
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.stepLabel {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1a1a1a;
+}
+
+.percent {
+  font-size: 12px;
+  color: #1f1f1f;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 轨道 + 填充 ── */
+.track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: #e8e4de;
+  overflow: hidden;
+}
+
+.fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #1f1f1f;
+  transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.fillDone {
+  background: #10b981;
+}
+
+/* ── 步骤圆点行 ── */
+.steps {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 2px;
+}
+
+.stepItem {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+}
+
+.dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid #d4cfc8;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  color: #7a756d;
+  transition: all 0.3s;
+  flex-shrink: 0;
+}
+
+.dotPast {
+  background: #1f1f1f;
+  border-color: #1f1f1f;
+  color: #fff;
+}
+
+.dotCurrent {
+  border-color: #1f1f1f;
+  color: #1f1f1f;
+  box-shadow: 0 0 0 3px rgba(31, 31, 31, 0.1);
+}
+
+.stepTitle {
+  font-size: 11px;
+  color: #7a756d;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.stepTitleCurrent {
+  color: #1f1f1f;
+  font-weight: 600;
+}
+
+.stepSub {
+  font-size: 10px;
+  color: #7a756d;
+  opacity: 0.7;
+  text-align: center;
+  white-space: nowrap;
+}

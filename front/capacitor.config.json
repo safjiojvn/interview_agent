@@ -1,0 +1,12 @@
+{
+  "appId": "com.example.app",
+  "appName": "frontend",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "http",
+    "hostname": "localhost"
+  },
+  "plugins": {
+    "AliyunNui": {}
+  }
+}

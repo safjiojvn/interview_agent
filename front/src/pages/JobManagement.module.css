@@ -1,0 +1,272 @@
+.page {
+  --jm-card: #fff;
+  --jm-text: #1a1a1a;
+  --jm-muted: #bbb;
+  --jm-gutter: 16px;
+
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+  flex: 1;
+  min-height: 100dvh;
+  min-height: 100vh;
+  box-sizing: border-box;
+  background: #faf9f5;
+  padding: 0 var(--jm-gutter) calc(24px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  font-family: -apple-system, 'PingFang SC', 'Segoe UI', system-ui, sans-serif;
+}
+
+.subTopbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: max(16px, calc(16px + env(safe-area-inset-top))) 0 14px;
+  flex-shrink: 0;
+  position: relative;
+}
+
+.backBtn {
+  width: 72px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 15px;
+  color: #555;
+  cursor: pointer;
+  padding: 6px 4px;
+  background: none;
+  border: none;
+  font-family: inherit;
+  flex-shrink: 0;
+  border-radius: 8px;
+  transition: background 0.15s;
+}
+
+.backBtn:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.backArrow {
+  font-size: 20px;
+  font-weight: 300;
+  line-height: 1;
+  color: #1a1a1a;
+}
+
+.backText {
+  color: #1a1a1a;
+  font-weight: 500;
+}
+
+.subTitle {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--jm-text);
+  margin: 0;
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.addBtn {
+  width: 32px;
+  height: 32px;
+  background: #1a1a1a;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  color: #fff;
+  cursor: pointer;
+  line-height: 1;
+  border: none;
+  padding: 0;
+  font-family: inherit;
+  flex-shrink: 0;
+}
+
+.addBtn:active {
+  opacity: 0.9;
+}
+
+.list {
+  flex: 1;
+  padding: 4px 0 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+.card {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 14px;
+  background: var(--jm-card);
+  border-radius: 18px;
+  text-align: left;
+  cursor: pointer;
+  border: none;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.04);
+}
+
+.card:focus-visible {
+  outline: 2px solid #1a1a1a;
+  outline-offset: 2px;
+}
+
+.posInfo {
+  flex: 1;
+  min-width: 0;
+}
+
+.posName {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--jm-text);
+  margin-bottom: 4px;
+}
+
+.posDesc {
+  font-size: 12px;
+  color: var(--jm-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin: 0;
+}
+
+.posRight {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+  padding-left: 8px;
+}
+
+.posStatus {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: #f0ede8;
+  color: #aaa;
+  white-space: nowrap;
+}
+
+.posStatusUploaded {
+  background: #e8f5e9;
+  color: #2e7d32;
+}
+
+.posRow {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.posArrow {
+  font-size: 16px;
+  color: #ddd;
+  line-height: 1;
+  padding: 0 2px;
+}
+
+.deleteBtn {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: #ccc;
+  cursor: pointer;
+  border-radius: 8px;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.deleteBtn:hover {
+  color: #c0392b;
+  background: rgba(192, 57, 43, 0.08);
+}
+
+.addMore {
+  flex-shrink: 0;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0 0 8px;
+  background: var(--jm-card);
+  border: 1.5px dashed #d0ccc6;
+  border-radius: 18px;
+  padding: 16px;
+  font-size: 15px;
+  color: var(--jm-muted);
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.addMore:active {
+  opacity: 0.92;
+}
+
+@media (prefers-color-scheme: dark) {
+  .page {
+    background: #1c1a18;
+    --jm-card: #252320;
+    --jm-text: #f0ebe4;
+    --jm-muted: #8a8580;
+  }
+
+  .backBtn {
+    color: #a8a29e;
+  }
+
+  .backArrow {
+    color: #f0ebe4;
+  }
+
+  .backText {
+    color: #f0ebe4;
+  }
+
+  .posStatus {
+    background: #353230;
+    color: #78736e;
+  }
+
+  .posStatusUploaded {
+    background: #1b3320;
+    color: #6ee7a0;
+  }
+
+  .posArrow {
+    color: #5c5854;
+  }
+
+  .addMore {
+    border-color: #454240;
+    color: #78736e;
+    background: #252320;
+  }
+
+  .deleteBtn {
+    color: #6b6560;
+  }
+}
