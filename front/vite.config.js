@@ -9,6 +9,12 @@ export default defineConfig({
     }),
   ],
   base: './',
+  test: {
+    globals: true,
+    environment: 'jsdom',
+    setupFiles: './src/test/setup.js',
+    include: ['src/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
+  },
   server: {
     port: 5173,
     host: '0.0.0.0',
