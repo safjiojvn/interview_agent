@@ -18,6 +18,7 @@ from app.schemas.resume import (
 from app.schemas.session import (
     CreateSessionRequest,
     CreateSessionResponse,
+    EvaluationResult,
     NextQuestionRequest,
     NextQuestionResponse,
     SessionSummaryResponse,
@@ -32,6 +33,7 @@ __all__ = [
     "ParseResumeResponse",
     "CreateSessionRequest",
     "CreateSessionResponse",
+    "EvaluationResult",
     "NextQuestionRequest",
     "NextQuestionResponse",
     "SessionSummaryResponse",

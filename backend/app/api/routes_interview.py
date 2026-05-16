@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 from app.schemas import (
     CreateSessionRequest,
     CreateSessionResponse,
+    EvaluationResult,
     InterviewEvaluationResponse,
     NextQuestionRequest,
     NextQuestionResponse,
@@ -34,6 +35,7 @@ from app.services.orchestrator import (
     submit_answer_and_next_question,
     wait_for_pending_evaluations,
 )
+from app.services.answer_evaluator import evaluate_single_answer_sync
 from app.services.report_service import generate_interview_evaluation
 from app.services.report_html import build_single_file_report_html
 from app.services.report_pdf import render_pdf_from_markdown
@@ -183,6 +185,34 @@ def post_answer(body: NextQuestionRequest, background_tasks: BackgroundTasks) ->
         )
         sess = get_session(body.session_id)
         n = len(sess.qa_history) if sess else 0
+        
+        # 练习模式同步评估：评估刚才提交的回答
+        evaluation_result = None
+        if sess and sess.qa_history and len(sess.qa_history) >= 2:
+            prev_qa = sess.qa_history[-2]  # 上一题（刚回答的）
+            prev_meta = prev_qa.meta or {}
+            if prev_qa.answer:
+                try:
+                    ev = evaluate_single_answer_sync(
+                        question=prev_qa.question,
+                        answer=prev_qa.answer or "",
+                        jd=sess.jd,
+                        resume=sess.resume,
+                        agent_label=str(prev_meta.get("agent", "")),
+                        phase=str(prev_meta.get("phase", "")),
+                    )
+                    evaluation_result = EvaluationResult(
+                        score=ev.get("score"),
+                        evaluation=ev.get("evaluation", ""),
+                        improvement=ev.get("improvement", ""),
+                        evidence=ev.get("evidence", ""),
+                        dimension_scores=ev.get("dimension_scores", {}),
+                        agent=ev.get("agent", ""),
+                        phase=ev.get("phase", ""),
+                    )
+                except Exception as eval_err:
+                    pass
+        
         if ended:
             return NextQuestionResponse(
                 question=end_msg or "",
@@ -191,6 +221,7 @@ def post_answer(body: NextQuestionRequest, background_tasks: BackgroundTasks) ->
                 interview_ended=True,
                 end_message=end_msg,
                 phase=meta.get("phase", ""),
+                evaluation=evaluation_result,
             )
         last_meta = (sess.qa_history[-1].meta if sess and sess.qa_history else {}) or {}
         kind = str(last_meta.get("kind", ""))
@@ -221,6 +252,7 @@ def post_answer(body: NextQuestionRequest, background_tasks: BackgroundTasks) ->
             interview_ended=False,
             end_message=None,
             phase=meta.get("phase", ""),
+            evaluation=evaluation_result,
         )
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e

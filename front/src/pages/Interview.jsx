@@ -157,6 +157,8 @@ export function Interview({ debugLoading = false }) {
   const [step, setStep] = useState(isDebug ? 'ended' : 'creating');
   const [sessionId, setSessionId] = useState(null);
   const [questionIndex, setQuestionIndex] = useState(1);
+  /** 当前问题文本（用于练习模式评估显示） */
+  const [currentQuestion, setCurrentQuestion] = useState('');
   /** 报告生成加载页：进度 0-100（整数），小数漂移值，活跃步骤索引 */
   const [reportProgress, setReportProgress] = useState(0);
   const [reportFloat, setReportFloat] = useState(0); // 88%以上小数漂移
@@ -178,12 +180,21 @@ export function Interview({ debugLoading = false }) {
   const [displayedAnswer, setDisplayedAnswer] = useState('');
   /** 分析中轮播提示语下标 */
   const [analyzingTipIdx, setAnalyzingTipIdx] = useState(0);
+  /** 练习模式：当前评估结果 */
+  const [currentEvaluation, setCurrentEvaluation] = useState(null);
+  /** 练习模式：历史答题记录 */
+  const [evaluatedRecords, setEvaluatedRecords] = useState([]);
+  /** 练习模式：历史记录是否展开 */
+  const [historyExpanded, setHistoryExpanded] = useState(false);
+  /** 练习模式：下一题文本（用户点击"下一题"后才播报） */
+  const [pendingNextQuestion, setPendingNextQuestion] = useState('');
 
   /** 面试官状态行（done 态时等待下一题开始说话才切 idle） */
   const analyzingTip = ANALYZING_TIPS[analyzingTipIdx];
 
   const interviewType = sessionStorage.getItem('interview_type') || 'voice';
   const isVideo = interviewType === 'video';
+  const isPracticeMode = sessionStorage.getItem('interview_mode') === 'practice';
   const pressureMode = sessionStorage.getItem('pressure_mode') || 'normal';
   const interviewerImg = PRESSURE_IMG[pressureMode] || PRESSURE_IMG.normal;
 
@@ -455,6 +466,7 @@ export function Interview({ debugLoading = false }) {
       .then((res) => {
         setSessionId(res.session_id);
         const firstQuestion = res.first_question || '没接收到问题';
+        setCurrentQuestion(firstQuestion);
         setTypeHistory([{ index: 1, phase: res.phase || 'self_intro', label: getQuestionTypeLabel(res.phase || 'self_intro', false) }]);
         sessionStorage.setItem('interview_phase_labels', JSON.stringify([getQuestionTypeLabel(res.phase || 'self_intro', false)]));
         speakQuestion(firstQuestion);
@@ -471,6 +483,27 @@ export function Interview({ debugLoading = false }) {
 
   useEffect(() => () => stopSpeaking(), [stopSpeaking]);
 
+  /** 练习模式：点击"下一题"按钮 */
+  const handleNextQuestion = useCallback(() => {
+    if (!pendingNextQuestion || isSpeaking) return;
+    const nextIdx = questionIndex + 1;
+    setCurrentQuestion(pendingNextQuestion);
+    setCurrentEvaluation(null);  // 清空当前评估，准备下一题
+    setPendingNextQuestion('');
+
+    // 更新进度（和全真模式保持一致）
+    const phase = '';
+    const label = getQuestionTypeLabel(phase, false);
+    setQuestionIndex(nextIdx);
+    setTypeHistory((h) => {
+      const updated = [...h, { index: nextIdx, phase, label }];
+      sessionStorage.setItem('interview_phase_labels', JSON.stringify(updated.map((t) => t.label)));
+      return updated;
+    });
+
+    speakQuestion(pendingNextQuestion);
+  }, [pendingNextQuestion, isSpeaking, speakQuestion, questionIndex]);
+
   const submitGuardRef = useRef(false);
 
   const submitAnswerAndNext = useCallback(async (recognizedText = '') => {
@@ -481,10 +514,35 @@ export function Interview({ debugLoading = false }) {
     setAnswerFlow('submit');
     setSubmitting(true);
     setError('');
+
     resetVoice();
 
     try {                                                                                                                                                                       
       const res = await nextQuestion({ session_id: sessionId, user_answer: answerText });
+      
+      // 保存当前问题和序号（用于评估和历史记录，在更新前捕获）
+      const currentIdx = questionIndex;
+      
+      // 练习模式：解析评估结果并更新状态
+      if (isPracticeMode && res.evaluation) {
+        const evalWithContext = {
+          ...res.evaluation,
+          question: currentQ,
+          answer: answerText,
+        };
+        setCurrentEvaluation(evalWithContext);
+        setEvaluatedRecords((prev) => [
+          ...prev,
+          {
+            questionIndex: currentIdx,
+            question: currentQ,
+            answer: answerText,
+            evaluation: res.evaluation,
+            score: res.evaluation.score,
+          },
+        ]);
+      }
+      
       if (res.interview_ended) {
         setEndMessage(res.end_message || '面试结束');
         setStep('ended');
@@ -495,15 +553,24 @@ export function Interview({ debugLoading = false }) {
       const follow = !!res.is_follow_up;
       const phase = res.phase || '';
       const label = getQuestionTypeLabel(phase, follow);
-      setTypeHistory((h) => {
-        const next = [...h, { index: nextIdx, phase, label }];
-        sessionStorage.setItem('interview_phase_labels', JSON.stringify(next.map((t) => t.label)));
-        return next;
-      });
-      setQuestionIndex(nextIdx);
       setDisplayedAnswer('');
-      // done→idle 交由 useEffect 接管：等 speakQuestion 触发 isSpeaking 后才切回 idle（对勾常驻）
-      if (autoSpeak) speakQuestion(next);
+
+      // 练习模式：保存下一题但不立即播报，等用户点击"下一题"
+      if (isPracticeMode) {
+        setPendingNextQuestion(next);
+        // 练习模式：不更新 questionIndex 和 typeHistory，等点击"下一题"后再更新
+        setCurrentQuestion(currentQ); // 保持显示当前题目
+      } else {
+        // 全真模式：立即更新进度和播报下一题
+        setTypeHistory((h) => {
+          const updated = [...h, { index: nextIdx, phase, label }];
+          sessionStorage.setItem('interview_phase_labels', JSON.stringify(updated.map((t) => t.label)));
+          return updated;
+        });
+        setQuestionIndex(nextIdx);
+        setCurrentQuestion(next);
+        if (autoSpeak) speakQuestion(next);
+      }
     } catch (err) {
       setError(err.message || '提交失败');
       setAnswerFlow('review');
@@ -519,6 +586,9 @@ export function Interview({ debugLoading = false }) {
     autoSpeak,
     speakQuestion,
     resetVoice,
+    currentQuestion,
+    isPracticeMode,
+    displayedAnswer,
   ]);
 
   // 松开录音后：ASR 结束 → 立即显示 done，对勾动画 → 1.5s 后提交
@@ -833,6 +903,78 @@ export function Interview({ debugLoading = false }) {
         {renderInterviewerCard()}
       </div>
       {renderAnswerDock()}
+      {/* 练习模式：当前评估结果 */}
+      {isPracticeMode && currentEvaluation && (
+        <div className={styles.evaluationCard}>
+          <div className={styles.evaluationHeader}>
+            <span className={styles.evaluationTitle}>答题评估</span>
+            {currentEvaluation.score != null && (
+              <span className={styles.evaluationScore}>
+                {Math.round(currentEvaluation.score)}分
+              </span>
+            )}
+          </div>
+          {currentEvaluation.question && (
+            <div className={styles.evalQuestion}>
+              <strong>问题：</strong>{currentEvaluation.question}
+            </div>
+          )}
+          {currentEvaluation.answer && (
+            <div className={styles.evalAnswer}>
+              <strong>回答：</strong>{currentEvaluation.answer}
+            </div>
+          )}
+          {currentEvaluation.evaluation && (
+            <p className={styles.evaluationText}>{currentEvaluation.evaluation}</p>
+          )}
+          {currentEvaluation.improvement && (
+            <p className={styles.evaluationImprovement}>
+              <strong>改进建议：</strong>{currentEvaluation.improvement}
+            </p>
+          )}
+          {/* 练习模式：下一题按钮 */}
+          {pendingNextQuestion && (
+            <button
+              className={styles.nextQuestionBtn}
+              onClick={handleNextQuestion}
+              disabled={isSpeaking || isRecording}
+            >
+              {isSpeaking ? 'AI 播报中...' : '下一题'}
+            </button>
+          )}
+        </div>
+      )}
+      {/* 练习模式：历史答题记录 */}
+      {isPracticeMode && evaluatedRecords.length > 0 && (
+        <div className={styles.historySection}>
+          <button
+            className={styles.historyToggle}
+            onClick={() => setHistoryExpanded((v) => !v)}
+          >
+            <span>历史答题记录 ({evaluatedRecords.length}题)</span>
+            <span className={styles.historyArrow}>{historyExpanded ? '▲' : '▼'}</span>
+          </button>
+          {historyExpanded && (
+            <div className={styles.historyList}>
+              {evaluatedRecords.map((record, idx) => (
+                <div key={idx} className={styles.historyItem}>
+                  <div className={styles.historyItemHeader}>
+                    <span>第{record.questionIndex}题</span>
+                    {record.score != null && (
+                      <span className={styles.historyScore}>{Math.round(record.score)}分</span>
+                    )}
+                  </div>
+                  <p className={styles.historyQuestion}>{record.question}</p>
+                  <p className={styles.historyAnswer}>{record.answer}</p>
+                  {record.evaluation?.evaluation && (
+                    <p className={styles.historyEval}>{record.evaluation.evaluation}</p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {(error || asrError || ttsError) && (
         <p className={styles.shellError}>{error || asrError || ttsError}</p>
       )}

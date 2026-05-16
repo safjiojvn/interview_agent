@@ -30,34 +30,23 @@ class EmotionRequest(BaseModel):
     audio_session_id: str | None = None
 
 
-# NOTE: We keep this lazy-loaded so the server can start even if the model takes time.
+# NOTE: 模型预加载到全局变量，服务启动时一次性加载，后续请求直接使用
 _asr_model = None
 _asr_lock = asyncio.Lock()
 
 
-async def get_asr_model():
+async def preload_asr_model():
+    """服务启动时预加载 ASR 模型（仅执行一次）"""
     global _asr_model
-    if _asr_model is not None:
-        return _asr_model
-
     async with _asr_lock:
         if _asr_model is not None:
-            return _asr_model
-
+            return
+        print("[ASR] 首次启动，正在加载 FunASR 模型（请耐心等待下载完成）...")
         try:
             from funasr import AutoModel
-        except Exception as e:  # pragma: no cover
+        except Exception as e:
             raise RuntimeError(f"Failed to import FunASR. Is funasr installed? {e}")
 
-        # 优化：使用 paraformer-zh 模型，针对中文面试场景
-        # 可选模型：
-        #   - "paraformer-zh" : 通用中文模型（推荐，兼顾精度和速度）
-        #   - "paraformer-zh-16k-common" : 16k采样率通用模型（最稳定）
-        #   - "fsmn-vad" : 语音活动检测模型
-        #   - "ct-punc" : 标点恢复模型
-        device = "cpu"  # default to CPU for maximum compatibility on Windows
-
-        # 优化：添加 VAD 和标点模型，提升识别准确率
         _asr_model = AutoModel(
             model="paraformer-zh",
             model_revision="v2.0.4",
@@ -65,10 +54,25 @@ async def get_asr_model():
             vad_model_revision="v2.0.4",
             punc_model="ct-punc",
             punc_model_revision="v2.0.4",
-            device=device,
+            device="cpu",
             disable_update=True,
         )
+        print("[ASR] 模型加载完成！")
+
+
+@app.on_event("startup")
+async def startup_event():
+    """FastAPI 启动时预加载 ASR 模型"""
+    asyncio.create_task(preload_asr_model())
+
+
+async def get_asr_model():
+    """获取已加载的 ASR 模型"""
+    global _asr_model
+    if _asr_model is not None:
         return _asr_model
+    await preload_asr_model()
+    return _asr_model
 
 
 SAMPLE_RATE = 16000

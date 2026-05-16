@@ -37,6 +37,16 @@ class NextQuestionRequest(BaseModel):
     user_answer: str = Field(..., description="对上一题的回答")
 
 
+class EvaluationResult(BaseModel):
+    score: float | None = Field(default=None, description="综合评分 0-100")
+    evaluation: str = Field(default="", description="简要评估")
+    improvement: str = Field(default="", description="改进建议")
+    evidence: str = Field(default="", description="支撑依据")
+    dimension_scores: dict[str, float] = Field(default_factory=dict, description="各维度分数")
+    agent: str = Field(default="", description="评估 Agent 标签")
+    phase: str = Field(default="", description="评估时环节")
+
+
 class NextQuestionResponse(BaseModel):
     question: str = Field(..., description="下一题或结束提示")
     question_number: int = Field(..., description="当前已累计题目数")
@@ -51,6 +61,7 @@ class NextQuestionResponse(BaseModel):
     interview_ended: bool = Field(default=False, description="面试是否结束")
     end_message: str | None = Field(default=None, description="结束语")
     phase: str = Field(default="", description="当前环节")
+    evaluation: EvaluationResult | None = Field(default=None, description="练习模式：答题后立即返回评估结果")
 
 
 class SessionSummaryResponse(BaseModel):

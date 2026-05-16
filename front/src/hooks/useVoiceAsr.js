@@ -202,66 +202,58 @@ function resampleTo16kHzMono(pcm16, srcRate) {
 }
 
 
-// ─── Web Audio API 版本（备选）────────────────────────────────
-function useVoiceAsrWeb() {
+// ─── 统一版本（兼容所有平台）────────────────────────────
+
+export default function useVoiceAsr() {
+  // 统一的状态
   const [isRecording, setIsRecording] = useState(false);
-  const [isProcessing, setIsProcessing] = useState(false);  // 识别中
+  const [isProcessing, setIsProcessing] = useState(false);
   const [partialText, setPartialText] = useState('');
   const [finalText, setFinalText] = useState('');
   const [error, setError] = useState('');
-  const [volume, setVolume] = useState(0);  // 音量反馈
+  const [volume, setVolume] = useState(0);
 
-  const ctxRef         = useRef(null);
-  const streamRef      = useRef(null);
-  const processorRef   = useRef(null);
-  const timerRef       = useRef(null);
-  const chunksRef      = useRef([]);
-  const collectingRef  = useRef(false);
-  const stoppedRef     = useRef(false);
-  const transcriptRef  = useRef('');
+  // Refs
+  const stoppedRef = useRef(false);
+  const transcriptRef = useRef('');
+  const streamRef = useRef(null);
+  const ctxRef = useRef(null);
+  const processorRef = useRef(null);
+  const collectingRef = useRef(false);
+  const chunksRef = useRef([]);
   const silenceCountRef = useRef(0);
-  const hasAudioRef    = useRef(false);  // 标记是否录到了有效音频
+  const hasAudioRef = useRef(false);
 
-  // 发送完整音频做转写
-  const transcribePcm = useCallback(async (pcmInt16) => {
-    console.log('[ASR Web] transcribePcm called, bytes:', pcmInt16.byteLength);
-    const buf = pcmInt16.buffer.slice(
-      pcmInt16.byteOffset,
-      pcmInt16.byteOffset + pcmInt16.byteLength,
-    );
+  // 平台检测 - 必须明确是原生平台才使用原生录音
+  const platform = (typeof Capacitor !== 'undefined') ? Capacitor.getPlatform() : 'web';
+  // 必须是真正的 Android/iOS Capacitor 环境
+  const isNativePlatform = platform === 'android' || platform === 'ios';
+  const hasNativeRecorder = isNativePlatform && 
+    typeof Capacitor !== 'undefined' && 
+    !!Capacitor.Plugins?.CapacitorAudioRecorder;
+
+  console.log('[useVoiceAsr] 平台检测:', { platform, isNativePlatform, hasNativeRecorder });
+
+  // 转写 PCM 数据的函数
+  const transcribePcm = useCallback(async (buf) => {
     try {
-      console.log('[ASR Web] POSTing to ASR server...');
       const res = await postAsrTranscribe(buf);
-      console.log('[ASR Web] ASR response:', res);
       const text = res?.text?.trim();
       if (text) {
         transcriptRef.current = text;
         setFinalText(text);
-        console.log('[ASR Web] 识别成功，语速:', res.speech_rate, '字/秒，时长:', res.duration_seconds, '秒');
+        console.log('[ASR] 识别成功，语速:', res.speech_rate, '字/秒');
       } else {
-        console.warn('[ASR Web] No text in response:', res);
+        console.warn('[ASR] No text in response:', res);
         setError('未识别到文字，请重试');
       }
     } catch (e) {
-      console.error('[ASR Web] Transcribe error:', e);
       setError('识别失败: ' + (e.message || String(e)));
     }
   }, []);
 
-  const _cleanup = useCallback(() => {
-    if (timerRef.current)     { clearInterval(timerRef.current);     timerRef.current     = null; }
-    if (processorRef.current) { try { processorRef.current.disconnect(); } catch (_) {} processorRef.current = null; }
-    if (streamRef.current)     { cleanupStream(streamRef.current);    streamRef.current     = null; }
-    if (ctxRef.current)        { try { ctxRef.current.close(); }      catch (_) {} ctxRef.current        = null; }
-  }, []);
-
-  const start = useCallback(() => {
-    console.log('[ASR Web] start() called');
-    console.log('[ASR Web] 浏览器: ', navigator.userAgent);
-    console.log('[ASR Web] getUserMedia 可用:', !!navigator.mediaDevices?.getUserMedia);
-    console.log('[ASR Web] navigator.mediaDevices:', navigator.mediaDevices);
-    console.log('[ASR Web] navigator.getUserMedia:', typeof navigator.getUserMedia);
-    console.log('[ASR Web] navigator.webkitGetUserMedia:', typeof navigator.webkitGetUserMedia);
+  // Web Audio API 录音开始
+  const startWebRecording = useCallback(async () => {
     setError('');
     setPartialText('');
     setFinalText('');
@@ -269,34 +261,16 @@ function useVoiceAsrWeb() {
     setVolume(0);
     stoppedRef.current = false;
     chunksRef.current = [];
-    transcriptRef.current = '';
     silenceCountRef.current = 0;
     hasAudioRef.current = false;
+    collectingRef.current = true;
 
-    const getUserMedia =
-      navigator.mediaDevices?.getUserMedia?.bind(navigator.mediaDevices) ||
-      navigator.getUserMedia?.bind(navigator) ||
-      navigator.webkitGetUserMedia?.bind(navigator);
-
-    console.log('[ASR Web] 最终 getUserMedia 函数:', typeof getUserMedia, getUserMedia);
-
-    if (!getUserMedia) {
-      console.error('[ASR Web] getUserMedia not available');
-      setError('当前浏览器不支持麦克风采集');
-      return;
-    }
-
-    console.log('[ASR Web] 正在请求麦克风权限...');
-    const doSetup = (stream) => {
-      console.log('[ASR Web] 麦克风权限获取成功！stream:', stream);
-      console.log('[ASR Web] stream.getAudioTracks():', stream.getAudioTracks());
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
       streamRef.current = stream;
       const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
       const ctx = new AudioCtxClass({ sampleRate: TARGET_SAMPLE_RATE });
       ctxRef.current = ctx;
-
-      console.log('[ASR Web] AudioContext 采样率:', ctx.sampleRate);
-
       const src = ctx.createMediaStreamSource(stream);
       const processor = ctx.createScriptProcessor(8192, 1, 1);
       processorRef.current = processor;
@@ -323,74 +297,74 @@ function useVoiceAsrWeb() {
           hasAudioRef.current = true;
           chunksRef.current.push(int16.slice());
         }
-
-        if (silenceCountRef.current > SILENCE_FRAMES_THRESHOLD && hasAudioRef.current) {
-          console.log('[ASR Web] 检测到连续静音，自动停止');
-          stop();
-        }
       };
 
       src.connect(processor);
       processor.connect(ctx.destination);
 
-      collectingRef.current = true;
       setIsRecording(true);
-      console.log('[ASR Web] 录音已启动，等待声音输入...');
-    };
-
-    let called = false;
-    let calledReason = '';
-    const onError = (e) => {
-      if (called) {
-        console.error('[ASR Web] onError 被调用，但 already called:', calledReason);
-        return;
-      }
-      called = true;
-      calledReason = 'onError: ' + (e?.name || String(e));
-      console.error('[ASR Web] onError 被调用:', e?.name, e?.message, 'calledReason:', calledReason);
-      const msgs = {
-        NotAllowedError:    '麦克风权限被拒绝，请允许录音',
-        NotFoundError:     '未检测到可用麦克风设备',
-        NotReadableError:  '麦克风被其他应用占用',
-        OverconstrainedError: '无法满足音频配置',
-      };
-      setError(msgs[e?.name] || ('获取麦克风失败: ' + (e?.message || String(e))));
-    };
-
-    console.log('[ASR Web] 正在请求麦克风权限...');
-    
-    // 直接使用 navigator.mediaDevices.getUserMedia (Promise API)
-    navigator.mediaDevices.getUserMedia({ audio: true, video: false })
-      .then((stream) => {
-        console.log('[ASR Web] getUserMedia success! stream:', stream);
-        doSetup(stream);
-      })
-      .catch((e) => {
-        console.error('[ASR Web] getUserMedia error:', e);
-        onError(e);
-      });
-
-    console.log('[ASR Web] getUserMedia Promise 已发出，等待 resolve/reject...');
-    setTimeout(() => {
-      console.log('[ASR Web] 5s 定时器检查: called=', called, 'reason=', calledReason);
-      if (called) return;
-      called = true;
-      calledReason = 'timeout';
-      console.error('[ASR Web] 获取麦克风权限超时 (5s)，called仍为false');
-      console.error('[ASR Web] 当前 navigator.mediaDevices:', navigator.mediaDevices);
-      console.error('[ASR Web] 当前 streamRef.current:', streamRef.current);
-      onError({ name: 'TimeoutError', message: '获取麦克风权限超时' });
-    }, 5000);
+      console.log('[ASR Web] 录音已启动');
+    } catch (e) {
+      setError('启动录音失败: ' + (e.message || String(e)));
+    }
   }, []);
 
-  const stop = useCallback(async () => {
-    console.log('[ASR Web] stop() called, isRecording:', isRecording);
-    console.log('[ASR Web] stoppedRef.current:', stoppedRef.current);
-    console.log('[ASR Web] chunksRef.current:', chunksRef.current.length, 'hasAudioRef:', hasAudioRef.current);
-    if (stoppedRef.current) {
-      console.log('[ASR Web] 已经停止过，返回已有结果');
-      return finalText || null;
+  // Native 录音开始（Capacitor）
+  const startNativeRecording = useCallback(async () => {
+    setError('');
+    setPartialText('');
+    setFinalText('');
+    setIsProcessing(false);
+    setVolume(0);
+    stoppedRef.current = false;
+
+    try {
+      const perms = await CapacitorAudioRecorder.checkPermissions();
+      if (perms.recordAudio !== 'granted') {
+        const req = await CapacitorAudioRecorder.requestPermissions();
+        if (req.recordAudio !== 'granted') {
+          setError('麦克风权限被拒绝');
+          return;
+        }
+      }
+      await CapacitorAudioRecorder.startRecording({
+        sampleRate: TARGET_SAMPLE_RATE,
+        bitRate: 128000,
+      });
+      setIsRecording(true);
+    } catch (e) {
+      setError('启动录音失败: ' + (e.message || String(e)));
     }
+  }, []);
+
+  // 统一开始函数
+  const start = useCallback(async () => {
+    if (hasNativeRecorder) {
+      await startNativeRecording();
+    } else {
+      await startWebRecording();
+    }
+  }, [hasNativeRecorder, startNativeRecording, startWebRecording]);
+
+  // 清理函数
+  const _cleanup = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach(t => t.stop());
+      streamRef.current = null;
+    }
+    if (processorRef.current) {
+      try { processorRef.current.disconnect(); } catch (_) {}
+      processorRef.current = null;
+    }
+    if (ctxRef.current) {
+      try { ctxRef.current.close(); } catch (_) {}
+      ctxRef.current = null;
+    }
+  }, []);
+
+  // Web 停止
+  const stopWebRecording = useCallback(async () => {
+    if (stoppedRef.current) return transcriptRef.current || null;
     stoppedRef.current = true;
     collectingRef.current = false;
     setIsRecording(false);
@@ -399,10 +373,10 @@ function useVoiceAsrWeb() {
     chunksRef.current = [];
     _cleanup();
 
-    console.log('[ASR Web] 收集到的音频片段数:', chunks.length, '总采样数:', chunks.reduce((a, c) => a + c.length, 0));
+    console.log('[ASR Web] 收集到的音频片段数:', chunks.length);
 
     if (!chunks.length || !hasAudioRef.current) {
-      console.warn('[ASR Web] No audio chunks collected - 可能没有检测到声音');
+      console.warn('[ASR Web] No audio chunks collected');
       setError('无音频数据，请确保对着麦克风说话');
       return null;
     }
@@ -412,8 +386,6 @@ function useVoiceAsrWeb() {
     let off = 0;
     for (const c of chunks) { merged.set(c, off); off += c.length; }
 
-    const duration = merged.length / TARGET_SAMPLE_RATE;
-    console.log('[ASR Web] 合并后 PCM 长度:', merged.length, '时长:', duration.toFixed(2), '秒');
     setIsProcessing(true);
     setPartialText('识别中...');
     try {
@@ -424,111 +396,30 @@ function useVoiceAsrWeb() {
       setIsProcessing(false);
     }
     return transcriptRef.current || null;
-  }, [_cleanup, transcribePcm, isRecording, finalText]);
+  }, [_cleanup, transcribePcm]);
 
-  const cancel = useCallback(() => {
-    stoppedRef.current = true;
-    collectingRef.current = false;
-    setIsRecording(false);
-    setIsProcessing(false);
-    setPartialText('');
-    _cleanup();
-  }, [_cleanup]);
-
-  const reset = useCallback(() => {
-    setPartialText('');
-    setFinalText('');
-    setError('');
-    setIsProcessing(false);
-    setVolume(0);
-    transcriptRef.current = '';
-  }, []);
-
-  useEffect(() => () => { _cleanup(); }, [_cleanup]);
-
-  return { start, stop, cancel, isRecording, isProcessing, partialText, finalText, error, reset, volume };
-}
-
-
-// ─── 原生版本（Android / iOS）────────────────────────────────
-function useVoiceAsrNative() {
-  const [isRecording, setIsRecording] = useState(false);
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [partialText, setPartialText] = useState('');
-  const [finalText, setFinalText] = useState('');
-  const [error, setError] = useState('');
-  const [volume, setVolume] = useState(0);
-
-  const stoppedRef     = useRef(false);
-  const transcriptRef  = useRef('');
-
-  const transcribePcm = useCallback(async (buf) => {
-    try {
-      const res = await postAsrTranscribe(buf);
-      const text = res?.text?.trim();
-      if (text) {
-        transcriptRef.current = text;
-        setFinalText(text);
-        console.log('[ASR Native] 识别成功，语速:', res.speech_rate, '字/秒');
-      } else {
-        console.warn('[ASR Native] No text in response:', res);
-        setError('未识别到文字，请重试');
-      }
-    } catch (e) {
-      setError('识别失败: ' + (e.message || String(e)));
-    }
-  }, []);
-
-  const start = useCallback(async () => {
-    setError('');
-    setPartialText('');
-    setFinalText('');
-    setIsProcessing(false);
-    setVolume(0);
-    stoppedRef.current = false;
-    try {
-      const perms = await CapacitorAudioRecorder.checkPermissions();
-      if (perms.recordAudio !== 'granted') {
-        const req = await CapacitorAudioRecorder.requestPermissions();
-        if (req.recordAudio !== 'granted') {
-          setError('麦克风权限被拒绝');
-          return;
-        }
-      }
-      // 确保使用 16kHz 采样率以获得最佳识别效果
-      await CapacitorAudioRecorder.startRecording({
-        sampleRate: TARGET_SAMPLE_RATE,
-        bitRate: 128000,
-        // 部分插件支持声道设置
-      });
-      setIsRecording(true);
-    } catch (e) {
-      setError('启动录音失败: ' + (e.message || String(e)));
-    }
-  }, []);
-
-  const stop = useCallback(async () => {
-    if (stoppedRef.current) return finalText || null;
+  // Native 停止
+  const stopNativeRecording = useCallback(async () => {
+    if (stoppedRef.current) return transcriptRef.current || null;
     stoppedRef.current = true;
     setIsRecording(false);
+
     try {
       const result = await CapacitorAudioRecorder.stopRecording();
       if (result?.blob) {
         const pcm = await decodeBlobToPcm(result.blob);
 
-        // 检查音频是否有效
         if (!pcm || pcm.length === 0) {
           setError('录音数据无效，请重试');
           return null;
         }
 
-        // 检查是否是静音
         if (isSilent(pcm)) {
           setError('未检测到声音，请确保对着麦克风说话');
           return null;
         }
 
-        console.log('[ASR Native] PCM length:', pcm.length, 'duration:', (pcm.length / TARGET_SAMPLE_RATE).toFixed(2), 's');
+        console.log('[ASR Native] PCM length:', pcm.length);
         setIsProcessing(true);
         setPartialText('识别中...');
         try {
@@ -545,15 +436,28 @@ function useVoiceAsrNative() {
       setIsProcessing(false);
       return null;
     }
-  }, [transcribePcm, finalText]);
+  }, [transcribePcm]);
+
+  // 统一停止函数
+  const stop = useCallback(async () => {
+    if (hasNativeRecorder) {
+      return stopNativeRecording();
+    } else {
+      return stopWebRecording();
+    }
+  }, [hasNativeRecorder, stopNativeRecording, stopWebRecording]);
 
   const cancel = useCallback(async () => {
-    try { await CapacitorAudioRecorder.stopRecording(); } catch (_) {}
+    stoppedRef.current = true;
+    collectingRef.current = false;
     setIsRecording(false);
     setIsProcessing(false);
     setPartialText('');
-    setFinalText('');
-  }, []);
+    _cleanup();
+    if (hasNativeRecorder) {
+      try { await CapacitorAudioRecorder.stopRecording(); } catch (_) {}
+    }
+  }, [_cleanup, hasNativeRecorder]);
 
   const reset = useCallback(() => {
     setPartialText('');
@@ -564,49 +468,7 @@ function useVoiceAsrNative() {
     transcriptRef.current = '';
   }, []);
 
+  useEffect(() => () => { _cleanup(); }, [_cleanup]);
+
   return { start, stop, cancel, isRecording, isProcessing, partialText, finalText, error, reset, volume };
-}
-
-
-// ─── 路由 ─────────────────────────────────────────────────────
-
-function isCapacitor() {
-  return typeof window !== 'undefined' && !!window.Capacitor;
-}
-
-// Capacitor WebView 里 getPlatform() 可能返回 'web'，用 UA 补充检测
-function isIOSDevice() {
-  if (typeof navigator === 'undefined') return false;
-  return /iPhone|iPad|iPod/i.test(navigator.userAgent);
-}
-
-function isAndroidDevice() {
-  if (typeof navigator === 'undefined') return false;
-  return /Android/i.test(navigator.userAgent);
-}
-
-function cleanupStream(stream) {
-  try { stream.getTracks().forEach(t => t.stop()); } catch (_) {}
-}
-
-// ─── 纯浏览器 Web 版（不依赖 Capacitor）────────────────────────
-
-export default function useVoiceAsr() {
-  const platform = Capacitor.getPlatform();
-  const ua = navigator.userAgent;
-  const isCap = isCapacitor();
-  console.log('[useVoiceAsr] 平台检测: getPlatform()=', platform, 'Capacitor=', isCap, 'UA=', ua.substring(0, 80));
-
-  if (isCap) {
-    // Android / iOS Capacitor → audio-recorder 录完再一次性识别
-    if (platform === 'android' || isAndroidDevice() ||
-        platform === 'ios' || isIOSDevice()) {
-      console.log('[useVoiceAsr] 路由: useVoiceAsrNative (Android/iOS Capacitor)');
-      return useVoiceAsrNative();
-    }
-  }
-
-  // 纯浏览器 → Web Audio API 录完再识别
-  console.log('[useVoiceAsr] 路由: useVoiceAsrWeb (浏览器)');
-  return useVoiceAsrWeb();
 }

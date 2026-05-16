@@ -55,6 +55,20 @@ def evaluate_single_answer_sync(
     agent_label: str,
     phase: str,
 ) -> dict[str, Any]:
+    # 检查回答是否有效：空回答或无意义内容返回 0 分
+    clean_answer = (answer or "").strip()
+    if not clean_answer or len(clean_answer) < 2:
+        evidence = clean_answer[:120] + "..." if clean_answer else "(无回答)"
+        return {
+            "score": 0.0,
+            "evaluation": "未识别到有效回答",
+            "improvement": "请确保麦克风正常工作，并给出完整的回答。",
+            "evidence": evidence,
+            "dimension_scores": {},
+            "agent": agent_label,
+            "phase": phase,
+        }
+
     agent = _get_agent()
     if agent is None:
         a = (answer or "").strip()
