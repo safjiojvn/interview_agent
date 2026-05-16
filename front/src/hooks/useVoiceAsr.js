@@ -292,14 +292,12 @@ function useVoiceAsrWeb() {
       console.log('[ASR Web] stream.getAudioTracks():', stream.getAudioTracks());
       streamRef.current = stream;
       const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
-      // 创建 16kHz 的 AudioContext 以匹配 ASR 要求
       const ctx = new AudioCtxClass({ sampleRate: TARGET_SAMPLE_RATE });
       ctxRef.current = ctx;
 
       console.log('[ASR Web] AudioContext 采样率:', ctx.sampleRate);
 
       const src = ctx.createMediaStreamSource(stream);
-      // 使用更大的缓冲区 (8192) 以获得更平滑的音频
       const processor = ctx.createScriptProcessor(8192, 1, 1);
       processorRef.current = processor;
 
@@ -307,7 +305,6 @@ function useVoiceAsrWeb() {
         if (!collectingRef.current) return;
         const input = e.inputBuffer.getChannelData(0);
 
-        // 计算音量用于可视化
         let sum = 0;
         for (let i = 0; i < input.length; i++) {
           sum += input[i] * input[i];
@@ -316,7 +313,6 @@ function useVoiceAsrWeb() {
         const volumeLevel = Math.min(100, Math.round(rms * 300));
         setVolume(volumeLevel);
 
-        // 转换为 Int16
         const int16 = float32ToInt16(input);
         const silent = isSilent(int16);
 
@@ -325,11 +321,9 @@ function useVoiceAsrWeb() {
         } else {
           silenceCountRef.current = 0;
           hasAudioRef.current = true;
-          // 只保存有声音的片段（但保留一些前后静音以避免截断）
           chunksRef.current.push(int16.slice());
         }
 
-        // 连续静音超过阈值且已有有效音频，提示用户
         if (silenceCountRef.current > SILENCE_FRAMES_THRESHOLD && hasAudioRef.current) {
           console.log('[ASR Web] 检测到连续静音，自动停止');
           stop();
@@ -363,25 +357,20 @@ function useVoiceAsrWeb() {
       setError(msgs[e?.name] || ('获取麦克风失败: ' + (e?.message || String(e))));
     };
 
-    getUserMedia(
-      { audio: true, video: false },
-      (stream) => {
-        console.log('[ASR Web] getUserMedia success callback called! stream:', stream, 'called:', called);
-        if (called) return;
-        called = true;
-        calledReason = 'success';
+    console.log('[ASR Web] 正在请求麦克风权限...');
+    
+    // 直接使用 navigator.mediaDevices.getUserMedia (Promise API)
+    navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+      .then((stream) => {
+        console.log('[ASR Web] getUserMedia success! stream:', stream);
         doSetup(stream);
-      },
-      (e) => {
-        console.log('[ASR Web] getUserMedia error callback called!', e, 'called:', called);
-        if (called) return;
-        called = true;
-        calledReason = 'error callback';
+      })
+      .catch((e) => {
+        console.error('[ASR Web] getUserMedia error:', e);
         onError(e);
-      },
-    );
+      });
 
-    console.log('[ASR Web] getUserMedia 调用已发出，等待回调...');
+    console.log('[ASR Web] getUserMedia Promise 已发出，等待 resolve/reject...');
     setTimeout(() => {
       console.log('[ASR Web] 5s 定时器检查: called=', called, 'reason=', calledReason);
       if (called) return;
