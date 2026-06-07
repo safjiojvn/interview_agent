@@ -7,6 +7,7 @@ import { PageHeader } from '../components/PageHeader';
 import useVoiceAsr from '../hooks/useVoiceAsr';
 import { ROUTES } from '../config';
 import { getResumeByJobId } from '../utils/resumeStorage';
+import { buildQuestionTypeEntry, getQuestionTypeLabel } from './interviewProgress';
 import imgGentle from '../assets/gentle.png';
 import imgNormal from '../assets/normal.png';
 import imgStress from '../assets/stress.png';
@@ -46,24 +47,6 @@ const ANALYZING_TIPS = [
   '正在为您量身定制下一题',
   '马上就好，请稍候',
 ];
-
-/**
- * 题型标签映射（与后端 InterviewPhase.value 对齐）
- * is_follow_up=true → "追问"，否则按 phase 显示
- */
-const PHASE_LABELS = {
-  self_intro:          '自我介绍',
-  technical_rag:        '技术型',
-  technical_project:    '项目型',
-  behavioral_rag:       '非技术型',
-  behavioral_story:     '情景型',
-  completed:            '面试结束',
-};
-
-function getQuestionTypeLabel(phase, isFollowUp) {
-  if (isFollowUp) return '追问';
-  return PHASE_LABELS[phase] || phase || '面试环节';
-}
 
 function formatTime(totalSeconds) {
   const m = Math.floor(totalSeconds / 60);
@@ -188,6 +171,8 @@ export function Interview({ debugLoading = false }) {
   const [historyExpanded, setHistoryExpanded] = useState(false);
   /** 练习模式：下一题文本（用户点击"下一题"后才播报） */
   const [pendingNextQuestion, setPendingNextQuestion] = useState('');
+  /** 练习模式：下一题对应的后端环节元信息 */
+  const [pendingNextMeta, setPendingNextMeta] = useState(null);
 
   /** 面试官状态行（done 态时等待下一题开始说话才切 idle） */
   const analyzingTip = ANALYZING_TIPS[analyzingTipIdx];
@@ -472,9 +457,13 @@ export function Interview({ debugLoading = false }) {
       .then((res) => {
         setSessionId(res.session_id);
         const firstQuestion = res.first_question || '没接收到问题';
+        const firstEntry = buildQuestionTypeEntry(1, {
+          phase: res.phase || 'self_intro',
+          isFollowUp: false,
+        });
         setCurrentQuestion(firstQuestion);
-        setTypeHistory([{ index: 1, phase: res.phase || 'self_intro', label: getQuestionTypeLabel(res.phase || 'self_intro', false) }]);
-        sessionStorage.setItem('interview_phase_labels', JSON.stringify([getQuestionTypeLabel(res.phase || 'self_intro', false)]));
+        setTypeHistory([firstEntry]);
+        sessionStorage.setItem('interview_phase_labels', JSON.stringify([firstEntry.label]));
         speakQuestion(firstQuestion);
         setStep('question');
         setAnswerFlow('idle');
@@ -496,19 +485,19 @@ export function Interview({ debugLoading = false }) {
     setCurrentQuestion(pendingNextQuestion);
     setCurrentEvaluation(null);  // 清空当前评估，准备下一题
     setPendingNextQuestion('');
+    setPendingNextMeta(null);
 
     // 更新进度（和全真模式保持一致）
-    const phase = '';
-    const label = getQuestionTypeLabel(phase, false);
+    const typeEntry = buildQuestionTypeEntry(nextIdx, pendingNextMeta || {});
     setQuestionIndex(nextIdx);
     setTypeHistory((h) => {
-      const updated = [...h, { index: nextIdx, phase, label }];
+      const updated = [...h, typeEntry];
       sessionStorage.setItem('interview_phase_labels', JSON.stringify(updated.map((t) => t.label)));
       return updated;
     });
 
     speakQuestion(pendingNextQuestion);
-  }, [pendingNextQuestion, isSpeaking, speakQuestion, questionIndex]);
+  }, [pendingNextQuestion, pendingNextMeta, isSpeaking, speakQuestion, questionIndex]);
 
   const submitGuardRef = useRef(false);
 
@@ -582,6 +571,7 @@ export function Interview({ debugLoading = false }) {
       // 练习模式：保存下一题但不立即播报，等用户点击"下一题"
       if (isPracticeMode) {
         setPendingNextQuestion(next);
+        setPendingNextMeta({ phase, isFollowUp: follow });
         // 练习模式：不更新 questionIndex 和 typeHistory，等点击"下一题"后再更新
         setCurrentQuestion(currentQ); // 保持显示当前题目
       } else {
