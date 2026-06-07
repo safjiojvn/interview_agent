@@ -36,6 +36,13 @@ export function nextQuestion({ session_id, user_answer }) {
 }
 
 /**
+ * 提前结束练习，基于当前已回答内容生成报告
+ */
+export function finishSession(sessionId) {
+  return post(`/api/interview/session/${sessionId}/finish`, {});
+}
+
+/**
  * 获取会话摘要与问答历史
  */
 export function getSession(sessionId) {

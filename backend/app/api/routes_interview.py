@@ -30,6 +30,7 @@ from app.schemas.evaluation import (
 )
 from app.services.orchestrator import (
     create_session,
+    finish_session,
     get_session,
     get_session_summary,
     submit_answer_and_next_question,
@@ -147,6 +148,54 @@ def _to_evaluation_response(data: dict[str, Any]) -> InterviewEvaluationResponse
     )
 
 
+def _store_practice_evaluation(sess: Any, qa: Any, ev: dict[str, Any]) -> None:
+    """练习模式已同步评估过的答案直接回写，避免报告阶段重复等待后台评估。"""
+    meta = dict(qa.meta or {})
+    segs = meta.get("segments")
+    if isinstance(segs, list) and segs:
+        for seg in reversed(segs):
+            if str(seg.get("answer") or "").strip():
+                seg["async_evaluation"] = ev
+                break
+        meta["segments"] = segs
+        qa.meta = meta
+    qa.async_evaluation = ev
+    try:
+        from app.services.persistence import save_session
+
+        save_session(
+            sess.session_id,
+            {
+                "session_id": sess.session_id,
+                "jd": sess.jd,
+                "resume": sess.resume,
+                "resume_url": sess.resume_url,
+                "pressure_mode": sess.pressure_mode,
+                "phase": sess.phase.value,
+                "tech_rag_pool": sess.tech_rag_pool,
+                "beh_rag_pool": sess.beh_rag_pool,
+                "tech_rag_asked": sess.tech_rag_asked,
+                "tech_project_index": sess.tech_project_index,
+                "beh_rag_asked": sess.beh_rag_asked,
+                "beh_story_index": sess.beh_story_index,
+                "qa_history": [
+                    {
+                        "question": item.question,
+                        "answer": item.answer,
+                        "timestamp": item.timestamp.isoformat(),
+                        "async_evaluation": item.async_evaluation,
+                        "meta": item.meta,
+                    }
+                    for item in sess.qa_history
+                ],
+                "created_at": sess.created_at.isoformat(),
+                "updated_at": sess.updated_at.isoformat(),
+            },
+        )
+    except Exception:
+        pass
+
+
 @router.post(
     "/session",
     response_model=CreateSessionResponse,
@@ -210,6 +259,7 @@ def post_answer(body: NextQuestionRequest, background_tasks: BackgroundTasks) ->
                         agent=ev.get("agent", ""),
                         phase=ev.get("phase", ""),
                     )
+                    _store_practice_evaluation(sess, prev_qa, ev)
                 except Exception as eval_err:
                     pass
         
@@ -260,6 +310,29 @@ def post_answer(body: NextQuestionRequest, background_tasks: BackgroundTasks) ->
         raise HTTPException(status_code=503, detail=str(e)) from e
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"提交失败: {e}") from e
+
+
+@router.post(
+    "/session/{session_id}/finish",
+    response_model=NextQuestionResponse,
+    summary="提前结束练习并允许生成当前报告",
+)
+def post_finish_session(session_id: str) -> NextQuestionResponse:
+    try:
+        answered_count, message = finish_session(session_id)
+        return NextQuestionResponse(
+            question=message,
+            question_number=answered_count,
+            is_follow_up=False,
+            interview_ended=True,
+            end_message=message,
+            phase="completed",
+            evaluation=None,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"提前结束失败: {e}") from e
 
 
 @router.get(

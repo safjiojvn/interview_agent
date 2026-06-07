@@ -55,7 +55,7 @@ def evaluate_single_answer_sync(
     agent_label: str,
     phase: str,
 ) -> dict[str, Any]:
-    # 检查回答是否有效：空回答或无意义内容返回 0 分
+    #检查回答是否有效：空回答或无意义内容返回 0 分
     clean_answer = (answer or "").strip()
     if not clean_answer or len(clean_answer) < 2:
         evidence = clean_answer[:120] + "..." if clean_answer else "(无回答)"

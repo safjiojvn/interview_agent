@@ -1673,135 +1673,210 @@
 
 /* ── 练习模式：答题评估卡片 ── */
 .evaluationCard {
-  margin: 0 16px 16px;
-  padding: 16px;
+  margin: 0 16px 12px;
+  padding: 14px;
   background: #fff;
-  border-radius: 12px;
-  border: 1px solid #e5e7eb;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  border-radius: 10px;
+  border: 1px solid #e8e4de;
+  box-shadow: 0 2px 8px rgba(31, 31, 31, 0.05);
 }
 
 .evaluationHeader {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
   margin-bottom: 12px;
+  gap: 12px;
 }
 
 .evaluationTitle {
+  display: block;
   font-size: 15px;
   font-weight: 600;
-  color: #1f2937;
+  color: #1f1f1f;
+}
+
+.evaluationMeta {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  color: #8a857e;
 }
 
 .evaluationScore {
-  font-size: 20px;
+  flex: 0 0 auto;
+  min-width: 58px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: #f0fdf4;
+  text-align: center;
+  font-size: 18px;
   font-weight: 700;
-  color: #10b981;
+  color: #15803d;
 }
 
 .evalQuestion {
   font-size: 14px;
-  color: #374151;
+  color: #2d2a25;
   line-height: 1.5;
   margin: 0 0 8px;
-  padding: 8px 10px;
-  background: #f3f4f6;
-  border-radius: 6px;
+  padding: 9px 10px;
+  background: #faf9f5;
+  border-radius: 8px;
 }
 
 .evalAnswer {
   font-size: 14px;
-  color: #374151;
+  color: #3d3933;
   line-height: 1.5;
   margin: 0 0 12px;
-  padding: 8px 10px;
-  background: #eff6ff;
-  border-radius: 6px;
-  border-left: 3px solid #3b82f6;
+  padding: 9px 10px;
+  background: #f7f7f6;
+  border-radius: 8px;
+  border-left: 3px solid #1f1f1f;
 }
 
 .evaluationText {
   font-size: 14px;
-  color: #4b5563;
+  color: #3d3933;
   line-height: 1.6;
   margin: 0 0 10px;
 }
 
 .evaluationImprovement {
   font-size: 13px;
-  color: #6b7280;
+  color: #5c574f;
   line-height: 1.5;
   margin: 0;
   padding: 10px;
-  background: #f9fafb;
+  background: #faf9f5;
   border-radius: 8px;
+}
+
+.practiceActions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.practiceQuickBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid #e8e4de;
+  border-radius: 10px;
+  background: #fff;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: #5c574f;
+}
+
+.practiceQuickBar button {
+  flex: 0 0 auto;
+  border: 1px solid #d7d2ca;
+  border-radius: 8px;
+  background: #faf9f5;
+  color: #1f1f1f;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.practiceQuickBar button:disabled {
+  color: #aaa39a;
+  cursor: not-allowed;
 }
 
 /* 练习模式：下一题按钮 */
 .nextQuestionBtn {
   width: 100%;
-  margin-top: 16px;
-  padding: 14px;
-  background: #4f46e5;
+  padding: 12px 10px;
+  background: #1f1f1f;
   color: #fff;
   border: none;
-  border-radius: 10px;
-  font-size: 16px;
+  border-radius: 8px;
+  font-size: 14px;
   font-weight: 600;
   cursor: pointer;
   transition: background 0.2s;
 }
 
 .nextQuestionBtn:hover:not(:disabled) {
-  background: #4338ca;
+  background: #35322d;
 }
 
 .nextQuestionBtn:disabled {
-  background: #a5b4fc;
+  background: #c9c4bc;
+  cursor: not-allowed;
+}
+
+.finishPracticeBtn {
+  width: 100%;
+  padding: 12px 10px;
+  background: #fff;
+  color: #1f1f1f;
+  border: 1px solid #d7d2ca;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.finishPracticeBtn:hover:not(:disabled) {
+  background: #faf9f5;
+  border-color: #b9b2a8;
+}
+
+.finishPracticeBtn:disabled {
+  color: #aaa39a;
+  background: #f3f1ed;
   cursor: not-allowed;
 }
 
 /* ── 练习模式：历史答题记录 ── */
 .historySection {
   margin: 0 16px 16px;
-  border: 1px solid #e5e7eb;
-  border-radius: 12px;
+  border: 1px solid #e8e4de;
+  border-radius: 10px;
   overflow: hidden;
   background: #fff;
 }
 
 .historyToggle {
   width: 100%;
-  padding: 12px 16px;
+  padding: 11px 14px;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: #f9fafb;
+  background: #faf9f5;
   border: none;
   cursor: pointer;
   font-size: 14px;
   font-weight: 500;
-  color: #374151;
+  color: #3d3933;
 }
 
 .historyToggle:hover {
-  background: #f3f4f6;
+  background: #f3f1ed;
 }
 
 .historyArrow {
   font-size: 12px;
-  color: #9ca3af;
+  color: #8a857e;
 }
 
 .historyList {
-  max-height: 400px;
+  max-height: 320px;
   overflow-y: auto;
 }
 
 .historyItem {
-  padding: 12px 16px;
-  border-top: 1px solid #e5e7eb;
+  padding: 11px 14px;
+  border-top: 1px solid #eee9e2;
 }
 
 .historyItem:first-child {
@@ -1814,31 +1889,37 @@
   align-items: center;
   margin-bottom: 6px;
   font-size: 13px;
-  color: #6b7280;
+  color: #7a746c;
 }
 
 .historyScore {
   font-weight: 600;
-  color: #10b981;
+  color: #15803d;
 }
 
 .historyQuestion {
   font-size: 13px;
-  color: #374151;
+  color: #2d2a25;
   margin: 0 0 6px;
   line-height: 1.5;
 }
 
 .historyAnswer {
   font-size: 13px;
-  color: #6b7280;
+  color: #6c665e;
   margin: 0 0 6px;
   line-height: 1.4;
 }
 
 .historyEval {
   font-size: 12px;
-  color: #9ca3af;
+  color: #8a857e;
   margin: 0;
   font-style: italic;
+}
+
+@media (max-width: 390px) {
+  .practiceActions {
+    grid-template-columns: 1fr;
+  }
 }

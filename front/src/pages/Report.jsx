@@ -175,7 +175,6 @@ export function Report() {
   const { sessionId } = useParams();
   const navigate = useNavigate();
   const [data, setData] = useState(null);
-  const [progress, setProgress] = useState(0);
   const [error, setError] = useState('');
   const [resumeModal, setResumeModal] = useState({ open: false, url: null, name: '' });
   const [resumeRecord, setResumeRecord] = useState(null);
@@ -244,31 +243,24 @@ export function Report() {
 
   useEffect(() => {
     if (!sessionId) return;
-    setProgress(60);
-    const crawlTimer = setInterval(() => {
-      setProgress((p) => {
-        if (p >= 90) {
-          clearInterval(crawlTimer);
-          return 90;
-        }
-        return p + 1;
-      });
-    }, 280);
+    let cancelled = false;
+    setData(null);
+    setError('');
 
     getEvaluation(sessionId)
       .then((res) => {
-        clearInterval(crawlTimer);
-        setProgress(100);
-        setTimeout(() => setData(res), 350);
+        if (!cancelled) setData(res);
       })
       .catch((err) => {
-        clearInterval(crawlTimer);
-        setError(err.message || '获取报告失败');
-        setProgress(100);
-        setTimeout(() => setData(null), 350);
+        if (!cancelled) {
+          setError(err.message || '获取报告失败');
+          setData(null);
+        }
       });
 
-    return () => clearInterval(crawlTimer);
+    return () => {
+      cancelled = true;
+    };
   }, [sessionId]);
 
   useEffect(() => {
@@ -317,17 +309,8 @@ export function Report() {
             <span className={styles.topbarRight} />
           </header>
           <div className={styles.loadingWrap}>
-            <p className={styles.loadingTitle}>
-              {progress < 100 ? '正在生成面试评估报告' : '报告生成完成'}
-            </p>
-            <p className={styles.loadingSub}>正在汇总得分、雷达与各题复盘…</p>
-            <div className={styles.loadingTrack}>
-              <div
-                className={`${styles.loadingFill} ${progress >= 100 ? styles.loadingFillDone : ''}`}
-                style={{ width: `${progress}%` }}
-              />
-            </div>
-            <span className={styles.loadingPercent}>{progress}%</span>
+            <p className={styles.loadingTitle}>正在打开面试评估报告</p>
+            <p className={styles.loadingSub}>如果报告已生成，将直接进入结果页。</p>
           </div>
         </div>
       </div>

@@ -442,6 +442,23 @@ def get_session(session_id: str) -> InterviewSession | None:
         return restored
     return None
 
+
+def finish_session(session_id: str) -> tuple[int, str]:
+    """提前结束当前会话，允许基于已回答内容生成报告。"""
+    session = get_session(session_id)
+    if not session:
+        raise ValueError(f"会话不存在: {session_id}")
+    answered_count = 0
+    for qa in session.qa_history:
+        segs = _ensure_segments(qa)
+        answered_count += sum(1 for s in segs if str(s.get("answer") or "").strip())
+    if answered_count <= 0:
+        raise ValueError("至少完成 1 次作答后才能生成报告。")
+    session.phase = InterviewPhase.COMPLETED
+    session.updated_at = datetime.now()
+    _persist_session(session)
+    return answered_count, "练习已提前结束，你可以查看当前报告。"
+
 #调度异步评估任务
 def _schedule_async_eval(
     session_id: str,

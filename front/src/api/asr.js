@@ -1,8 +1,10 @@
 /**
- * ASR 服务接口：完整语音转写
+ * ASR 服务接口：完整语音转写 / 分片流式转写
  * 与独立 ASR 微服务（端口 8001）对接
  *
- * 流程：录音 → 停止 → 一次性发送完整音频 → 返回转写文字
+ * 支持两种流程：
+ * 1. 录音 → 停止 → 一次性发送完整音频 → 返回转写文字
+ * 2. 录音中定时发送 PCM 分片 → 返回逐步修正的 partial_text → 停止时返回 final_text
  */
 
 import { Capacitor } from '@capacitor/core';
@@ -62,5 +64,55 @@ export async function postAsrTranscribe(pcmData) {
     text: text,
     speech_rate: 0,
     duration_seconds: 0,
+  };
+}
+
+/**
+ * 发送 PCM 分片到 ASR 做准流式转写。
+ * 后端会按 session_id + seq 组装已经收到的音频，并返回当前完整文本。
+ *
+ * @param {ArrayBuffer|TypedArray|Blob} pcmData - pcm_s16le 原始字节
+ * @param {{ sessionId?: string, seq: number, isLast?: boolean }} options
+ * @returns {Promise<{ audio_session_id: string, seq: number, partial_text: string, final_text: string, text: string, speech_rate: number, duration_seconds: number }>}
+ */
+export async function postAsrChunk(pcmData, options) {
+  const { sessionId, seq, isLast = false } = options || {};
+  const form = new FormData();
+  const blob = pcmData instanceof Blob ? pcmData : new Blob([pcmData || new ArrayBuffer(0)]);
+
+  if (sessionId) form.append('session_id', sessionId);
+  form.append('seq', String(seq));
+  form.append('is_last', isLast ? 'true' : 'false');
+  form.append('file', blob, `audio-${seq}.pcm`);
+
+  const baseUrl = getAsrBaseUrl();
+  console.log('[ASR API] 发送流式分片:', {
+    url: `${baseUrl}/asr/chunk`,
+    sessionId,
+    seq,
+    isLast,
+    bytes: blob.size,
+  });
+
+  const res = await fetch(`${baseUrl}/asr/chunk`, {
+    method: 'POST',
+    body: form,
+  });
+
+  if (!res.ok) {
+    const text = await res.text();
+    console.error('[ASR API] 分片请求失败:', text);
+    throw new Error(text || `ASR chunk ${res.status}`);
+  }
+
+  const json = await res.json();
+  const partialText = typeof json.partial_text === 'string' ? json.partial_text : '';
+  const finalText = typeof json.final_text === 'string' ? json.final_text : '';
+
+  return {
+    ...json,
+    partial_text: partialText,
+    final_text: finalText,
+    text: finalText || partialText,
   };
 }

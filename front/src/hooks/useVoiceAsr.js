@@ -1,26 +1,27 @@
 /**
  * 录音 Hook：语音识别
  *
- * 三条路径（全部统一为"录完再识别"模式）：
+ * 三条路径：
  * 1. Capacitor Android / iOS → @capgo/capacitor-audio-recorder 录完 → FunASR 批量识别
- * 2. Web 浏览器             → Web Audio API 录完 → 后端 ASR 批量识别
+ * 2. Web 浏览器             → Web Audio API 录音中分片 → 后端 ASR 准流式识别
  *
  * 对外接口完全一致：
  *   start()              开始录音
- *   stop()               停止并等待最终结果（一次性生成）
+ *   stop()               停止并等待最终结果
  *   cancel()             取消
- *   partialText (state)  识别中提示（"识别中..."）
+ *   partialText (state)  录音中的实时转写文本
  *   finalText (state)    最终识别结果
  *   error / isRecording / isProcessing / volume
  */
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { CapacitorAudioRecorder } from '@capgo/capacitor-audio-recorder';
-import { postAsrTranscribe } from '../api/asr';
+import { postAsrChunk, postAsrTranscribe } from '../api/asr';
 
 const TARGET_SAMPLE_RATE = 16000;
 const RMS_THRESHOLD = 150;
 const SILENCE_FRAMES_THRESHOLD = 10;
+const STREAM_CHUNK_INTERVAL_MS = 2000;
 
 function isSilent(pcm) {
   if (!pcm || pcm.length === 0) return true;
@@ -64,6 +65,17 @@ function float32ToInt16(float32Array) {
     int16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
   }
   return int16;
+}
+
+function mergePcmChunks(chunks) {
+  const total = chunks.reduce((a, c) => a + c.length, 0);
+  const merged = new Int16Array(total);
+  let off = 0;
+  for (const c of chunks) {
+    merged.set(c, off);
+    off += c.length;
+  }
+  return merged;
 }
 
 async function decodeBlobToPcm(blob) {
@@ -221,6 +233,11 @@ export default function useVoiceAsr() {
   const processorRef = useRef(null);
   const collectingRef = useRef(false);
   const chunksRef = useRef([]);
+  const streamBufferRef = useRef([]);
+  const streamTimerRef = useRef(null);
+  const streamSessionIdRef = useRef('');
+  const streamSeqRef = useRef(0);
+  const streamRequestRef = useRef(null);
   const silenceCountRef = useRef(0);
   const hasAudioRef = useRef(false);
 
@@ -252,6 +269,71 @@ export default function useVoiceAsr() {
     }
   }, []);
 
+  const clearStreamTimer = useCallback(() => {
+    if (streamTimerRef.current) {
+      clearInterval(streamTimerRef.current);
+      streamTimerRef.current = null;
+    }
+  }, []);
+
+  const flushWebStreamChunk = useCallback(async (isLast = false) => {
+    if (streamRequestRef.current) {
+      if (!isLast) return null;
+      try {
+        await streamRequestRef.current;
+      } catch (_) {
+        // 上一个分片失败时，仍尝试发送最终分片，让 stop() 有机会拿到结果。
+      }
+    }
+
+    const chunks = streamBufferRef.current;
+    if (!chunks.length && !isLast) return null;
+    if (!chunks.length && isLast && !streamSessionIdRef.current) return null;
+
+    streamBufferRef.current = [];
+    const merged = mergePcmChunks(chunks);
+    const seq = streamSeqRef.current++;
+
+    const request = postAsrChunk(merged, {
+      sessionId: streamSessionIdRef.current,
+      seq,
+      isLast,
+    })
+      .then((res) => {
+        if (res?.audio_session_id) {
+          streamSessionIdRef.current = res.audio_session_id;
+        }
+
+        const text = (res?.final_text || res?.partial_text || res?.text || '').trim();
+        if (text) {
+          transcriptRef.current = text;
+          if (isLast) {
+            setFinalText(text);
+            setPartialText(text);
+          } else {
+            setPartialText(text);
+          }
+        }
+
+        return res;
+      })
+      .catch((e) => {
+        console.error('[ASR Web] stream chunk failed:', e);
+        if (isLast) {
+          setError('识别失败: ' + (e.message || String(e)));
+        }
+        throw e;
+      })
+      .finally(() => {
+        if (streamRequestRef.current === request) {
+          streamRequestRef.current = null;
+        }
+      });
+
+    streamRequestRef.current = request;
+    return request;
+  }, []);
+
   // Web Audio API 录音开始
   const startWebRecording = useCallback(async () => {
     setError('');
@@ -261,9 +343,14 @@ export default function useVoiceAsr() {
     setVolume(0);
     stoppedRef.current = false;
     chunksRef.current = [];
+    streamBufferRef.current = [];
+    streamSessionIdRef.current = '';
+    streamSeqRef.current = 0;
+    streamRequestRef.current = null;
     silenceCountRef.current = 0;
     hasAudioRef.current = false;
     collectingRef.current = true;
+    clearStreamTimer();
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
@@ -295,7 +382,9 @@ export default function useVoiceAsr() {
         } else {
           silenceCountRef.current = 0;
           hasAudioRef.current = true;
-          chunksRef.current.push(int16.slice());
+          const chunk = int16.slice();
+          chunksRef.current.push(chunk);
+          streamBufferRef.current.push(chunk);
         }
       };
 
@@ -303,11 +392,14 @@ export default function useVoiceAsr() {
       processor.connect(ctx.destination);
 
       setIsRecording(true);
+      streamTimerRef.current = setInterval(() => {
+        flushWebStreamChunk(false).catch(() => {});
+      }, STREAM_CHUNK_INTERVAL_MS);
       console.log('[ASR Web] 录音已启动');
     } catch (e) {
       setError('启动录音失败: ' + (e.message || String(e)));
     }
-  }, []);
+  }, [clearStreamTimer, flushWebStreamChunk]);
 
   // Native 录音开始（Capacitor）
   const startNativeRecording = useCallback(async () => {
@@ -367,6 +459,7 @@ export default function useVoiceAsr() {
     if (stoppedRef.current) return transcriptRef.current || null;
     stoppedRef.current = true;
     collectingRef.current = false;
+    clearStreamTimer();
     setIsRecording(false);
 
     const chunks = chunksRef.current;
@@ -387,16 +480,21 @@ export default function useVoiceAsr() {
     for (const c of chunks) { merged.set(c, off); off += c.length; }
 
     setIsProcessing(true);
-    setPartialText('识别中...');
+    if (!transcriptRef.current) setPartialText('识别中...');
     try {
-      await transcribePcm(merged);
+      await flushWebStreamChunk(true);
+      if (!transcriptRef.current) {
+        await transcribePcm(merged);
+      } else {
+        setFinalText(transcriptRef.current);
+      }
     } catch (e) {
       console.error('[ASR Web] stop transcribe failed:', e);
     } finally {
       setIsProcessing(false);
     }
     return transcriptRef.current || null;
-  }, [_cleanup, transcribePcm]);
+  }, [_cleanup, clearStreamTimer, flushWebStreamChunk, transcribePcm]);
 
   // Native 停止
   const stopNativeRecording = useCallback(async () => {
@@ -450,6 +548,7 @@ export default function useVoiceAsr() {
   const cancel = useCallback(async () => {
     stoppedRef.current = true;
     collectingRef.current = false;
+    clearStreamTimer();
     setIsRecording(false);
     setIsProcessing(false);
     setPartialText('');
@@ -457,7 +556,7 @@ export default function useVoiceAsr() {
     if (hasNativeRecorder) {
       try { await CapacitorAudioRecorder.stopRecording(); } catch (_) {}
     }
-  }, [_cleanup, hasNativeRecorder]);
+  }, [_cleanup, clearStreamTimer, hasNativeRecorder]);
 
   const reset = useCallback(() => {
     setPartialText('');
@@ -466,9 +565,15 @@ export default function useVoiceAsr() {
     setIsProcessing(false);
     setVolume(0);
     transcriptRef.current = '';
+    streamSessionIdRef.current = '';
+    streamSeqRef.current = 0;
+    streamBufferRef.current = [];
   }, []);
 
-  useEffect(() => () => { _cleanup(); }, [_cleanup]);
+  useEffect(() => () => {
+    clearStreamTimer();
+    _cleanup();
+  }, [_cleanup, clearStreamTimer]);
 
   return { start, stop, cancel, isRecording, isProcessing, partialText, finalText, error, reset, volume };
 }

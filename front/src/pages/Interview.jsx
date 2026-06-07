@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { createSession, nextQuestion } from '../api/interview';
+import { createSession, finishSession, getEvaluation, nextQuestion } from '../api/interview';
 import { generateTTS, speakWithBrowserTTS, cancelSpeechSynthesis } from '../api/tts';
 import { isNativeTtsAvailable, speakWithNativeTts, stopNativeTts } from '../plugins/NativeTts';
 import { PageHeader } from '../components/PageHeader';
@@ -211,6 +211,7 @@ export function Interview({ debugLoading = false }) {
 
   const currentTypeLabel =
     typeHistory.length > 0 ? typeHistory[typeHistory.length - 1].label : '准备中';
+  const liveTranscript = (finalText || partialText || '').trim();
 
   const stopSpeaking = useCallback(() => {
     if (audioRef.current) {
@@ -355,25 +356,30 @@ export function Interview({ debugLoading = false }) {
     reportAnimRef.current = requestAnimationFrame(tick);
   };
 
-  /** step === 'ended' 时启动动画，并在完成后跳转 */
+  /** step === 'ended' 时启动生成报告；动画只承担等待反馈，完成后立即跳转 */
   useEffect(() => {
-    if (step !== 'ended') return;
+    if (step !== 'ended' || !sessionId) return;
+    let cancelled = false;
     setReportProgress(0);
     setReportFloat(0);
     setReportStep(-1);
     startReportAnimRef.current();
 
-    // 安全超时：30s 后强制跳转（API 实际可能更早返回）
-    const safetyTimer = setTimeout(() => {
-      if (reportAnimRef.current) cancelAnimationFrame(reportAnimRef.current);
-      setReportProgress(100);
-    }, 30000);
+    getEvaluation(sessionId)
+      .catch((err) => {
+        console.error('[Interview] report prebuild failed:', err);
+      })
+      .finally(() => {
+        if (cancelled) return;
+        if (reportAnimRef.current) cancelAnimationFrame(reportAnimRef.current);
+        setReportProgress(100);
+      });
 
     return () => {
+      cancelled = true;
       if (reportAnimRef.current) cancelAnimationFrame(reportAnimRef.current);
-      clearTimeout(safetyTimer);
     };
-  }, [step]);
+  }, [step, sessionId]);
 
   /** 进度到 100 时跳转 */
   useEffect(() => {
@@ -506,6 +512,22 @@ export function Interview({ debugLoading = false }) {
 
   const submitGuardRef = useRef(false);
 
+  const handleFinishPractice = useCallback(async () => {
+    if (!sessionId || submitting || isRecording || isProcessing) return;
+    stopSpeaking();
+    setSubmitting(true);
+    setError('');
+    try {
+      const res = await finishSession(sessionId);
+      setEndMessage(res.end_message || '练习已结束');
+      setStep('ended');
+    } catch (err) {
+      setError(err.message || '提前结束失败');
+    } finally {
+      setSubmitting(false);
+    }
+  }, [sessionId, submitting, isRecording, isProcessing, stopSpeaking]);
+
   const submitAnswerAndNext = useCallback(async (recognizedText = '') => {
     if (!sessionId || submitGuardRef.current) return;
     submitGuardRef.current = true;
@@ -521,6 +543,7 @@ export function Interview({ debugLoading = false }) {
       const res = await nextQuestion({ session_id: sessionId, user_answer: answerText });
       
       // 保存当前问题和序号（用于评估和历史记录，在更新前捕获）
+      const currentQ = currentQuestion || '';
       const currentIdx = questionIndex;
       
       // 练习模式：解析评估结果并更新状态
@@ -529,6 +552,7 @@ export function Interview({ debugLoading = false }) {
           ...res.evaluation,
           question: currentQ,
           answer: answerText,
+          questionIndex: currentIdx,
         };
         setCurrentEvaluation(evalWithContext);
         setEvaluatedRecords((prev) => [
@@ -719,6 +743,37 @@ export function Interview({ debugLoading = false }) {
     </div>
   );
 
+  const renderTranscriptDock = () => {
+    if (!liveTranscript || (micState !== 'recording' && micState !== 'submitting' && answerFlow !== 'asr')) {
+      return null;
+    }
+
+    return (
+      <div className={styles.transcriptDock} aria-live="polite">
+        <div className={styles.transcriptDockInner}>
+          <p className={styles.transcriptDockText}>{liveTranscript}</p>
+        </div>
+      </div>
+    );
+  };
+
+  const renderPracticeQuickBar = () => {
+    if (!isPracticeMode || currentEvaluation || evaluatedRecords.length <= 0) return null;
+
+    return (
+      <div className={styles.practiceQuickBar}>
+        <span>已完成 {evaluatedRecords.length} 题</span>
+        <button
+          type="button"
+          onClick={handleFinishPractice}
+          disabled={submitting || isRecording || isProcessing}
+        >
+          提前结束
+        </button>
+      </div>
+    );
+  };
+
   const progressPercent = Math.min(100, Math.round((questionIndex / MAX_QUESTIONS) * 100));
   /** 题型标签在进度条上的水平锚点，避免贴边被裁切 */
   const progressPillLeft = Math.min(88, Math.max(12, progressPercent));
@@ -883,6 +938,8 @@ export function Interview({ debugLoading = false }) {
               </div>
             )}
           </div>
+          {renderTranscriptDock()}
+          {renderPracticeQuickBar()}
         </div>
         {renderAnswerDock()}
         {(error || asrError || ttsError) && (
@@ -901,13 +958,18 @@ export function Interview({ debugLoading = false }) {
       <div className={styles.shellBody}>
         {renderProgressBlock()}
         {renderInterviewerCard()}
+        {renderTranscriptDock()}
+        {renderPracticeQuickBar()}
       </div>
       {renderAnswerDock()}
       {/* 练习模式：当前评估结果 */}
       {isPracticeMode && currentEvaluation && (
         <div className={styles.evaluationCard}>
           <div className={styles.evaluationHeader}>
-            <span className={styles.evaluationTitle}>答题评估</span>
+            <div>
+              <span className={styles.evaluationTitle}>答题评估</span>
+              <span className={styles.evaluationMeta}>第 {currentEvaluation.questionIndex || questionIndex} 题</span>
+            </div>
             {currentEvaluation.score != null && (
               <span className={styles.evaluationScore}>
                 {Math.round(currentEvaluation.score)}分
@@ -932,16 +994,25 @@ export function Interview({ debugLoading = false }) {
               <strong>改进建议：</strong>{currentEvaluation.improvement}
             </p>
           )}
-          {/* 练习模式：下一题按钮 */}
-          {pendingNextQuestion && (
+          <div className={styles.practiceActions}>
+            {pendingNextQuestion && (
+              <button
+                className={styles.nextQuestionBtn}
+                onClick={handleNextQuestion}
+                disabled={isSpeaking || isRecording || submitting}
+              >
+                {isSpeaking ? 'AI 播报中...' : '下一题'}
+              </button>
+            )}
             <button
-              className={styles.nextQuestionBtn}
-              onClick={handleNextQuestion}
-              disabled={isSpeaking || isRecording}
+              type="button"
+              className={styles.finishPracticeBtn}
+              onClick={handleFinishPractice}
+              disabled={submitting || isRecording || isProcessing}
             >
-              {isSpeaking ? 'AI 播报中...' : '下一题'}
+              提前结束并生成报告
             </button>
-          )}
+          </div>
         </div>
       )}
       {/* 练习模式：历史答题记录 */}
